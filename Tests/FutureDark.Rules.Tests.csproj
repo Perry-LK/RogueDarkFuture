@@ -7,7 +7,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Scripts\Rules\*.cs" Link="Rules\%(Filename)%(Extension)" />
-    <Compile Include="..\Scripts\Presentation\RouteLayout.cs" Link="Presentation\RouteLayout.cs" />
+    <Compile Include="..\Scripts\Rules\**\*.cs" Link="Rules\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

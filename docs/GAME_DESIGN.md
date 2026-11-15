@@ -1,8 +1,67 @@
 # FutureDark: Game Design Document
 
-## Current campaign / accepted direction
+## Current build: four factions, leaders, doctrines and operations
 
-The working map/icon/UI preview was approved; the remaining systems below are now implemented. Multiplayer and the playable Security faction remain deferred.
+This section records the accepted direction of the current build. It supersedes anything below that conflicts with it.
+
+**Why it changed.** The earlier build played one faction through a branching node route with random relic pickups, which read too much like other deckbuilders. The run structure now leans on what is specific to FutureDark: territory, committed enemy plans, and a leader with a point of view.
+
+### Factions and leaders
+
+Four factions, one leader each, all playable from the first run. Factions share the combat rules and a shared card pool; each adds its own cards, troops, doctrines, starter deck and leader.
+
+| Faction | Leader | Identity | Troops |
+|---|---|---|---|
+| The Resistance | Mara Okonkwo, the Courier | Mobility, reconnaissance, improvised traps | Runner, Marksman, Breacher, Sapper |
+| District Security | Halden Rook, the Inspector | Formations, shields, controlled advances | Trooper, Sentinel, Field Medic |
+| The Signal Collective | Wren, the Operator | Corrosion, jamming, expendable drones | Strike Drone, Operator |
+| The Night Exchange | Madame Sable, the Broker | Funds, supplies, hired muscle | Bruiser, Fixer |
+
+- A **leader passive** is a set of stat modifiers active all run. A **leader ability** is used during card play, costs no AP, and recharges for a fixed number of rounds. Abilities resolve through the same effect pipeline as cards.
+- Rewards offer mostly faction cards (two thirds, rounded up) plus shared cards. Vendors stock three of each.
+- Security's campaign faces the same garrison as everyone else: Rook is taking command from the people who built it, not defending it. District-specific opposition per faction remains open.
+
+### Doctrines replace relics
+
+- No random relic pickups and no relics at vendors.
+- Beating a district headquarters offers **three doctrines** (one from the faction when any remain). Each is a permanent run-long change with an explicit cost. The player may decline.
+- A doctrine is only stat modifiers, so its text is the whole rule. 6 shared, 3 per faction.
+- Red zones and headquarters pay **veteran** card rewards (already upgraded). Vendors sell a **refit** (upgrade one card) for a rising fee.
+
+### District operations board replaces the branching route
+
+- A district is a 5x3 grid of blocks holding 9-13 operations. Column 0 is the foothold; the headquarters is on the far side. The middle row always exists, so every block is reachable.
+- An operation is open when it is in the foothold column or orthogonally adjacent to a secured block. The headquarters opens once any block beside it is secured.
+- Kinds: Skirmish, Red zone, Contact, Exchange, Sabotage, Headquarters. Each district guarantees an Exchange, a Red zone, a Sabotage and two story contacts.
+- **Alert** rises by 1 per completed operation (Red zone 2, Sabotage -2, some contact choices change it). Tiers: 2 watchful (+2 enemy HP), 5 hunted (+4 HP and an extra patrol in every fight), 8 lockdown (every other operation closes; the headquarters commander gains +8 HP). Alert resets in each new district.
+- The tension is deliberate: more operations give more cards and funds but a harder district and boss.
+- Districts are still taken in order (Outer Blocks to Glass Ward) to keep the run-down-to-high-rise progression. Four open Central Command. The fifth is optional but **unites the city**: +8 maximum HP (gained immediately), +1 AP in the first round of every fight, and two doctrine picks instead of one. It is deliberately not a full heal.
+
+### Economy and limits
+
+- Funds are meant to be short. Victory pays 14 (skirmish), 28 (red zone), 44 (headquarters) or 8 (sabotage). Cards cost 50-65, supplies 30-50, removal 60 (+20 per use), refit 70 (+25 per use). Shakedown pays 5 and an Open Contract 7.
+- Enemy guard is capped at 12 so a unit that keeps bracing cannot stall a fight.
+
+### Kept from the previous direction
+
+Three AP, five draws, nine-card hand, two-card cleanup; pick one card from an offer after a fight; committed enemy plans; terrain, cover and hazards; linked story events; three autosaved runs; XP unlock packs with no permanent stat boosts.
+
+### Other additions in this build
+
+- 19 new cards (59 total), 5 new troop types (11), a Field Engineer enemy that repairs its squad, 2 new supplies (8), an informant event that trades funds against alert.
+- New statuses: **suppressed** (an enemy's attacks deal less this phase) and per-enemy **bounty** (funds paid when it dies).
+- Funds earned by cards during a fight (Shakedown, Open Contract) are paid out on victory.
+- Menus rebuilt: title, leader select, options with sliders, pause, run slots, collection, field guide. Per-leader records (runs, victories, best districts) are kept with the unlock profile.
+
+### Still open
+
+- Balance of the four factions and of alert pacing needs human playtesting.
+- Whether leaders should eventually be unlocked rather than all available.
+- Faction-specific narrative, bosses and events.
+
+## Five-district campaign (previous direction; still valid except where superseded above)
+
+The working map/icon/UI preview was approved; the remaining systems below were implemented. Multiplayer remains deferred. The Security faction, deferred at the time, is now playable (see above).
 
 The interface retains:
 
@@ -139,9 +198,9 @@ For the prototype, interpret 2.5D as layered character art with depth sorting on
 
 Each leader has faction-specific card options alongside a shared card pool. Differences should be comparable to distinct deckbuilding characters, not separate games.
 
-**Prototype:** Resistance only. Security's cards, narrative, and presentation follow after the shared combat loop is validated.
+**Current build:** Resistance, District Security, the Signal Collective and the Night Exchange are all playable, one leader each. See the first section of this document.
 
-**Open:** The security campaign's exact opponents, political relationships, and reasons for confronting each district boss. Reuse the district structure without assuming both factions have identical enemies or events.
+**Open:** The security campaign's exact opponents, political relationships, and reasons for confronting each district boss. Reuse the district structure without assuming every faction has identical enemies or events.
 
 ## 4. Run structure
 
@@ -409,9 +468,10 @@ Events should offer at least one healing choice and one deck-modification choice
 
 ## 13. Explicitly deferred
 
-- Security as a playable faction.
-- Five full areas and the sixth-act finale.
-- Permanent unlock progression.
+Implemented since this list was written: Security as a playable faction, five full areas and the finale, permanent unlock progression.
+
+Still deferred:
+
 - Mobile builds and touch-specific UX.
 - Multiplayer, real-time combat, and live-service systems.
 - Large procedural content generation, extensive narrative branching, and production art.

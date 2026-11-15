@@ -1,8 +1,75 @@
 # FutureDark: Godot/C# Implementation Outline
 
-This document retains the development plan and verification contracts. A playable five-district campaign now exists. The current decisions at the top of the [game design document](GAME_DESIGN.md) take precedence over the historical open decisions below.
+This document retains the development plan and verification contracts. A playable five-district, four-faction campaign now exists. **The "Architecture" and "How to extend" sections below describe the code as it is today**; later sections are the original plan and historical notes. The current decisions at the top of the [game design document](GAME_DESIGN.md) take precedence over the historical open decisions below.
 
-## Current implementation
+## Architecture
+
+Two layers. The rules never reference Godot; the presentation never decides a rule.
+
+### Rules (`Scripts/Rules`, namespace `FutureDark.Rules`)
+
+| Folder | Contents |
+|---|---|
+| `Core` | `Cell`, enums, `CommandResult`; `Stat` / `StatMod` / `StatSheet`; atomic JSON writes |
+| `Content` | Records for cards, pieces, enemies, supplies, doctrines, leaders, factions; the shared pool; enemies and squad composition; data-driven events; `Catalog.cs` (registry, lookups, `Content.Validate()` lint) |
+| `Content/Factions` | One file per faction: leader, starter deck, cards, doctrines |
+| `Combat` | `Combat` (zones, phases), `Combat.Effects` (one handler per `EffectKind`), `Combat.Enemies` (committed plans and resolution), `Combat.Terrain`, `Board`, units |
+| `Run` | `RunState` (the campaign state machine), `District` (operations board), `RunSaveStore` (version-3 snapshots) |
+| `Progression` | XP tiers, unlock pools, per-leader records |
+
+Design rules that keep it easy to change:
+
+- **Content is data.** A card is a `CardDef`: `{p}` in its text is replaced by `Power` (+`UpgradePower`). Troop card text is generated from its `PieceDef` (move rule, attack pattern, range, aura). Nothing in the rules checks for a specific card id.
+- **Modifiers are stats.** Leader passives and doctrines are lists of `StatMod`. Rules read the summed `StatSheet` (`_stats[Stat.TroopAttack]`), never "does the run own X".
+- **One effect pipeline.** Cards, supplies and leader abilities all call `Combat.Resolve(effect, power, target)`, which dispatches to the `Handlers` table. Targeting for all three goes through `Combat.Targets`.
+- **Commands return results.** Every state change is a method returning `CommandResult`; a rejected command changes nothing.
+- **Seeds, not saved state.** A snapshot stores the seed plus player-owned state; districts, squads, boards, shops and offers are regenerated deterministically.
+
+### Presentation (`Scripts/Presentation`, namespace `FutureDark.Presentation`)
+
+| Path | Contents |
+|---|---|
+| `Game.cs` | Application root attached to [Main.tscn](../Scenes/Main.tscn). Services, the active run, one `Screen`, a stack of `Overlay`s, saving and settlement, global input |
+| `App` | `Settings` and the synthesized `AudioBus` |
+| `Ui` | `Palette` and `Brush` (drawing helpers), `UiTheme` (the single Godot Theme), `Ui` (widget factories), `Screen` / `Overlay` bases, `RunBar`, `CardView` + `CardPainter`, `Emblems` |
+| `Screens` | Title, leader select, city, district, event, vendor, reward, doctrine, end; the custom-drawn city and district maps |
+| `Overlays` | Pause, options, run slots, collection, guide, deck, run sheet, log, card picker, confirm dialog |
+| `Combat` | `CombatScreen` (selection, input, animation timing), `BoardView`, `HandView`, `InspectorView` |
+| `Smoke` | `SmokeRunner`: native scenarios with injected input |
+
+How it fits together:
+
+- **Hybrid UI.** Menus, HUD strips and overlays are ordinary Godot `Control` nodes built in code from `Ui` factories and styled by one Theme, so they get layout, focus navigation, tooltips and scrolling for free. The board, hand, inspector, cards and maps are custom-drawn controls because they animate per element.
+- **Screens are rebuilt, not mutated.** A `Screen` implements `Build()` from current state. After any command the game calls `Refresh()`, which rebuilds and restores keyboard focus by control name. `CombatScreen` overrides `Refresh()` to rebuild only its HUD so its views keep their animation state.
+- **One way to change state.** A screen calls `Game.Do(run.SomeCommand())`. `Do` reports a rejection as a toast; on success `Sync()` checkpoints, settles a finished run, and shows the screen matching `run.Screen`.
+- **Scaling.** The project uses `canvas_items` stretch with `expand` aspect on a 1440x900 base; containers absorb extra width. Interface scale is the window's content scale factor; text size rebuilds the Theme.
+- **Conventions.** One Godot-derived class per file, named like the file. Godot classes take no constructor arguments; use a static `Create(...)`. Name every interactive control: focus restoration and smoke scenarios find controls by name.
+
+## How to extend
+
+**Add a card.** Add a `CardDef` to the faction file (or `SharedCards()` in `Content/Shared.cs`). Reuse an existing `EffectKind` where possible. Set `Tier` (0 = available from the first run). Run the tests: the card-pool group plays every card normally and upgraded, and `Content.Validate()` checks its shape.
+
+**Add an effect.** Add a member to `EffectKind`, add one entry to `Handlers` in `Combat.Effects.cs`, and if it can be unplayable add a line to `Requirement`. Add a scoring line in `Tests/AutoPlayer.cs` so the campaign policy can use it, and an emblem mapping in `Emblems.Of(CardDef)` if it deserves its own stencil.
+
+**Add a troop.** Add a `PieceKind`, a `PieceDef` in `Content.Pieces` (`Catalog.cs`) and a `TroopCard(...)` in a faction. Movement, attack pattern, range, ledge-leaping, extra moves, auras and corrosion-on-hit are all fields; a new behaviour means a new field read in `Combat`. Pick a silhouette in `BoardView.FigureOf`.
+
+**Add a doctrine or change a passive.** Add a `DoctrineDef` with `StatMod`s (it needs at least one positive and one negative modifier). For a new kind of modifier, add a `Stat` member and read it where the rule applies.
+
+**Add a faction.** Add a `FactionId`, a file under `Content/Factions` returning a `FactionDef`, register it in the `Content` static constructor, and add an emblem. The leader select, collection, rewards, vendors, saves and tests pick it up from the registry.
+
+**Add an enemy.** Add an `EnemyDef` in `Content/Enemies.cs` and place it in `Encounters.Squad`. A new action needs an `EnemyActionKind`, a case in `ResolveEnemies`, a label in `GetIntent`, and an intent emblem in `BoardView.DrawIntent`.
+
+**Add an event.** Add an `EventDef` to `Events.All` and its id to `Events.Pool`. Outcomes are data (`EventOutcome`); a new kind of outcome is a new field applied in `RunState.ResolveEvent`.
+
+**Add a screen.** Subclass `Screen`, implement `Build()` with `Ui` factories, and map a `RunScreen` value to it in `Game.Sync`. For a modal, subclass `Overlay` and open it with `Game.Open(...)`.
+
+**Change the look.** Colours and fonts live in `Palette`; control styles in `UiTheme.Build()`; the card face in `CardPainter`; emblem artwork in `Emblems`.
+
+**Add a smoke scenario.** Add a case to `SmokeRunner.Script()` using `Press(name)`, `ClickCell`, `ClickCard`, `Tap(key)` and `Check(condition, message)`; build fixtures with `Fresh`, `At` and `WithDeck`.
+
+## Previous single-view implementation (historical)
+
+The notes in this section describe the earlier build, in which all presentation lived in one `GameView` control and the campaign used a branching route. File names here no longer exist.
 
 The route UI uses a monotone, order-preserving graph, engine-independent [RouteLayout.cs](../Scripts/Presentation/RouteLayout.cs), clipped horizontal rendering/input in [GameView.Route.cs](../Scripts/Presentation/GameView.Route.cs), and cached native SVG emblems in [GameView.Icons.cs](../Scripts/Presentation/GameView.Icons.cs). Geometric tests cover 640 seeded maps; `mapscroll` exercises actual wheel, drag, keyboard and post-scroll click input.
 

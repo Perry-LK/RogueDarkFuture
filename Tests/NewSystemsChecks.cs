@@ -1,18 +1,8 @@
 using FutureDark.Rules;
+using static Kit;
 
-static class NewSystemsChecks
+internal static class NewSystemsChecks
 {
-    private static void Check(bool condition, string message)
-    { if (!condition) throw new InvalidOperationException(message); }
-    private static void Ok(CommandResult result) => Check(result.Ok, result.Message);
-    private static Card[] Deck(params string[] ids) => ids.Select((id, i) => new Card(i + 1, Content.Card(id))).ToArray();
-    private static void End(Combat battle)
-    {
-        Ok(battle.BeginMovement());
-        Ok(battle.ResolveTroops());
-        if (battle.Phase == Phase.Discard) Ok(battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards)));
-    }
-
     public static void Terrain()
     {
         for (int act = 1; act <= RunState.FinaleAct; act++)
@@ -104,63 +94,94 @@ static class NewSystemsChecks
 
     public static void ProgressAndSlots()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "FutureDark-progress-" + Guid.NewGuid().ToString("N"));
+        string folder = Scratch("progress");
         try
         {
             Check(Content.StartingDeck().Count == 10 && Content.StartingDeck().Count(c => c.Definition.Id == "runner") == 2,
                 "The basic faction starter must contain ten cards and two Runner anchors.");
-            Check(Unlocks.Cards(0).Count < Content.Cards.Length && Unlocks.Cards(4).Select(c => c.Id).ToHashSet().SetEquals(Content.Cards.Select(c => c.Id)),
-                "The final unlock tier must contain the complete card pool.");
+            foreach (var faction in Content.Factions)
+            {
+                var full = Unlocks.Cards(Unlocks.MaxTier, faction.Id);
+                Check(Unlocks.Cards(0, faction.Id).Count < full.Count &&
+                    full.Select(c => c.Id).ToHashSet().SetEquals(Content.Cards.Where(c => c.Faction is null || c.Faction == faction.Id).Select(c => c.Id)),
+                    "The final unlock tier must contain a faction's complete card pool.");
+            }
+            Check(Unlocks.Tier(0) == 0 && Unlocks.Tier(59) == 0 && Unlocks.Tier(60) == 1 && Unlocks.Tier(100000) == Unlocks.MaxTier,
+                "Unlock tiers switch exactly on their XP thresholds.");
             var store = new RunSaveStore(Path.Combine(folder, "runs"));
             var profileStore = new ProgressStore(Path.Combine(folder, "progress.json"));
             var runs = Enumerable.Range(1, 3).Select(seed => new RunState(seed)).ToArray();
             foreach (var run in runs) store.Save(run);
-            bool rejected = false;
-            try { store.Save(new RunState(4)); } catch (InvalidOperationException) { rejected = true; }
-            Check(rejected && store.List().Count == 3, "The fourth slot must be rejected without replacing an existing run.");
+            Throws<InvalidOperationException>(() => store.Save(new RunState(4)), "The fourth slot must be rejected.");
+            Check(store.List().Count == 3, "A rejected fourth run must not replace an existing one.");
             store.Save(runs[0]);
             Check(store.List()[0].RunId == runs[0].RunId, "Continue must select the latest played checkpoint.");
             var runWithHistory = RunState.Restore(new RunState(42).SnapshotForSave() with { Hp = 1, Victories = 10 });
+            Throws<InvalidOperationException>(() => profileStore.Award(runWithHistory), "An unfinished run cannot earn XP.");
             Ok(runWithHistory.StartAct(1));
-            Ok(runWithHistory.Enter("entry"));
+            Ok(runWithHistory.Enter(runWithHistory.Available[0]));
             while (runWithHistory.Battle!.Phase != Phase.Defeat) End(runWithHistory.Battle);
             var award = profileStore.Award(runWithHistory);
             Check(award.Earned == 80 && award.Profile.Tier == 1, "Defeat must unlock the earned pack.");
             Check(profileStore.Award(runWithHistory).Earned == 0 && profileStore.Load().Experience == 80,
                 "Reloading/retrying a finished run cannot duplicate XP.");
-            Check(store.Load(runs[0].RunId).UnlockTier == 0 && new RunState(99, award.Profile.Tier).UnlockTier == 1,
+            Check(store.Load(runs[0].RunId).UnlockTier == 0 && new RunState(99, unlockTier: award.Profile.Tier).UnlockTier == 1,
                 "Existing runs keep their reward pool; only future runs gain the new tier.");
             store.Delete(runs[0].RunId);
             Check(store.List().Count == 2 && profileStore.Load().Experience == 80, "Deleting a run preserves other slots and unlocks.");
         }
-        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        finally { Cleanup(folder); }
     }
 
-    private static RunState EventAt(RunSnapshot snapshot, int act, int depth)
-    {
-        var node = RunState.GenerateAct(snapshot.Seed, act).First(n => n.Column == depth);
-        return RunState.Restore(snapshot with
-        {
-            Act = act, Screen = RunScreen.Map, Available = [node.Id], Completed = [], Current = null,
-            ReplayNode = node.Id, CompletedActs = Enumerable.Range(1, act - 1).ToArray()
-        });
-    }
+    /// <summary>Story contacts are found by their slot on the board, wherever the generator placed them.</summary>
+    private static RunState StoryAt(RunSnapshot snapshot, int act, int slot) => AtSite(snapshot, act, site => site.Slot == slot);
 
     public static void Narrative()
     {
-        var courier = EventAt(new RunState(7).SnapshotForSave(), 1, 2);
+        var courier = StoryAt(new RunState(7).SnapshotForSave(), 1, 1);
+        Check(courier.Screen == RunScreen.Event && courier.EventId == "courier", "Slot 1 of the first district is the courier cell.");
+        int funds = courier.Funds;
         Ok(courier.ResolveEvent("shelter"));
-        var relay = EventAt(courier.SnapshotForSave(), 2, 2);
-        Check(relay.EventChoices.Single(c => c.Id == "relay").Cost == 0, "Sheltered couriers must fund the next district's relay.");
+        Check(courier.Funds == funds - 15 && courier.StoryFlags.Contains("couriers"), "Sheltering costs 15 funds and is remembered.");
+        var relay = StoryAt(courier.SnapshotForSave(), 2, 1);
+        Check(relay.EventId == "relay" && relay.EventChoices.Single(c => c.Id == "relay").Cost == 0,
+            "Sheltered couriers must fund the next district's relay.");
+        Check(StoryAt(new RunState(7).SnapshotForSave(), 2, 1).EventChoices.Single(c => c.Id == "relay").Cost == 25,
+            "Without the couriers the relay needs funding.");
         Ok(relay.ResolveEvent("relay"));
-        var aftermath = EventAt(relay.SnapshotForSave(), 3, 2);
-        Check(aftermath.EventChoices.Single(c => c.Id == "sabotage").Cost == 0, "A restored relay must unlock the later consequence.");
+        var aftermath = StoryAt(relay.SnapshotForSave(), 3, 1);
+        Check(aftermath.EventId == "aftermath" && aftermath.EventChoices.Single(c => c.Id == "sabotage").Cost == 0,
+            "A restored relay must unlock the later consequence.");
         Ok(aftermath.ResolveEvent("sabotage"));
         Check(aftermath.StoryFlags.Contains("sabotage"), "Sabotage must persist beyond the event.");
         var saved = aftermath.SnapshotForSave();
-        var boss = RunState.GenerateAct(saved.Seed, 3).Single(n => n.IsBoss);
-        var weakened = RunState.Restore(saved with { Available = [boss.Id], ReplayNode = boss.Id });
-        var ordinary = RunState.Restore(saved with { Available = [boss.Id], ReplayNode = boss.Id, StoryFlags = [] });
+        var weakened = AtSite(saved, 3, site => site.IsBoss);
+        var ordinary = AtSite(saved with { StoryFlags = [] }, 3, site => site.IsBoss);
         Check(ordinary.Battle!.Enemies[0].Hp - weakened.Battle!.Enemies[0].Hp == 10, "The story decision must affect the later boss.");
+        Check(ordinary.Battle.Enemies.Skip(1).Select(e => e.Hp).SequenceEqual(weakened.Battle.Enemies.Skip(1).Select(e => e.Hp)),
+            "Sabotage weakens only the district boss.");
+
+        var broker = StoryAt(new RunState(7).SnapshotForSave(), 1, 2);
+        Check(broker.EventId == "broker", "Slot 2 of the first district is the broker.");
+        Ok(broker.ResolveEvent("invest"));
+        var invested = broker.SnapshotForSave();
+        var cheap = AtSite(invested, 2, site => site.Kind == SiteKind.Exchange);
+        var full = AtSite(invested with { StoryFlags = [] }, 2, site => site.Kind == SiteKind.Exchange);
+        Check(full.Shop.Zip(cheap.Shop).All(pair => pair.First.Price - pair.Second.Price == (pair.First.Kind == "card" ? 8 : 0)),
+            "The funded supply route makes vendor cards, and only cards, 8 cheaper.");
+        var dividend = StoryAt(invested, 3, 2);
+        Check(dividend.EventId == "dividend" && StoryAt(new RunState(7).SnapshotForSave(), 3, 2).EventId != "dividend",
+            "Only an investor meets the broker again.");
+        funds = dividend.Funds;
+        Ok(dividend.ResolveEvent("dividend"));
+        Check(dividend.Funds == funds + 60 && StoryAt(dividend.SnapshotForSave(), 4, 2).EventId != "dividend",
+            "The dividend pays 60 funds exactly once per run.");
+
+        var thief = StoryAt(new RunState(7).SnapshotForSave(), 1, 2);
+        Ok(thief.ResolveEvent("steal"));
+        var hunted = AtSite(thief.SnapshotForSave(), 2, site => site.Kind == SiteKind.RedZone);
+        var calm = AtSite(thief.SnapshotForSave() with { StoryFlags = [] }, 2, site => site.Kind == SiteKind.RedZone);
+        Check(hunted.Battle!.Enemies.Zip(calm.Battle!.Enemies).All(pair => pair.First.Hp - pair.Second.Hp == 3),
+            "A stolen ledger sends pursuers: red-zone enemies gain 3 HP.");
     }
 }

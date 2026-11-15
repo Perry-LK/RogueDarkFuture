@@ -1,24 +1,8 @@
 using FutureDark.Rules;
+using static Kit;
 
 internal static class ExpansionChecks
 {
-    private static void Check(bool value, string message)
-    { if (!value) throw new InvalidOperationException(message); }
-    private static void Ok(CommandResult result) => Check(result.Ok, result.Message);
-    private static Card[] Deck(params string[] ids) => ids.Select((id, index) => new Card(index + 1, Content.Card(id))).ToArray();
-    private static EnemyDef Rest(int hp = 100) => new("test", "Test", hp, [new(EnemyActionKind.Rest, 0, AttackPattern.Cross, "Wait")]);
-    private static Combat Fight(Card[] cards, IEnumerable<Spawn>? spawns = null, string[]? supplies = null, string[]? relics = null) =>
-        new(cards, 56, new Board(), spawns ?? [new Spawn(Rest(), new Cell(2, 1))], 42, relics, supplies);
-    private static void Play(Combat battle, string id, Cell? target = null)
-        => Ok(battle.Play(battle.Hand.First(key => battle.GetCard(key).Definition.Id == id), target));
-    private static void End(Combat battle)
-    {
-        if (battle.Phase == Phase.Cards) Ok(battle.BeginMovement());
-        if (battle.Phase == Phase.Movement) Ok(battle.ResolveTroops());
-        if (battle.Phase == Phase.Discard) Ok(battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray()));
-        battle.AssertConservation();
-    }
-
     public static void CommittedMovement()
     {
         var walker = new EnemyDef("walk", "Walker", 100, [new(EnemyActionKind.Attack, 4, AttackPattern.Cross, "Fire")],
@@ -70,9 +54,10 @@ internal static class ExpansionChecks
             End(battle);
             Check(battle.Enemies.Count == (blocked ? 1 : 2), "Summoning must honour its fixed landing zone.");
             Check(battle.OrganisationHp == 56, "A new drone cannot act in its spawning phase.");
-            if (!blocked) Check(battle.Enemies[1].RoutineIndex == 0, "New drone routine must not advance until it acts.");
+            if (!blocked)
+                Check(battle.Enemies[1].RoutineIndex == 0 && battle.Enemies[1].Definition == Content.ResponseDrone,
+                    "The summoned response drone's routine must not advance until it acts.");
         }
-
     }
 
     public static void CommandAndHazard()
@@ -136,7 +121,7 @@ internal static class ExpansionChecks
     public static void Supplies()
     {
         var b = Fight(Deck("amplify", "recover-supply", "supply-use"), supplies: ["charge", "shield", "stim"]);
-        Check(!b.Play(b.Hand.First(id => b.GetCard(id).Definition.Id == "recover-supply")).Ok, "Cannot recover a supply without using it.");
+        Check(!b.Play(InHand(b, "recover-supply")).Ok, "Cannot recover a supply without using it.");
         Play(b, "amplify");
         Ok(b.UseSupply(0, new Cell(2, 1)));
         Check(b.Enemies[0].Hp == 88 && b.Impacts[0].Combos.Contains("HOTWIRED"), "Amplified supply should connect for 12.");
@@ -148,44 +133,102 @@ internal static class ExpansionChecks
         Check(b.OrganisationBlock == 13, "Shield plus recovery block must remain independent.");
         b.AssertConservation();
         Check(b.Zones.Values.All(z => z is Zone.Exhausted), "Logistics effects must exhaust rather than redraw into an infinite loop.");
-    }
 
-    public static void CardPool()
-    {
-        foreach (var definition in Content.Cards)
-        foreach (bool upgrade in new[] { false, true })
+        foreach (var (supply, card, expected) in new[] { ("stim", "battery", 2), ("emp", "jam", 1), ("flare", "recon", 1) })
         {
-            Card[] cards = [new(1, Content.Card("runner")), new(2, definition, upgrade)];
-            var battle = Fight(cards, supplies: ["charge"], relics: ["capacitor"]);
-            Ok(battle.Play(1, new Cell(2, 4)));
-            battle.Troops[0].Hp = 5;
-            if (definition.Effect == EffectKind.RecoverSupply) Ok(battle.UseSupply(0, new Cell(2, 1)));
-            Cell? target = definition.Target == TargetKind.None ? null : battle.CardTargets(2).OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
-            Ok(battle.Play(2, target));
-            Check(!Content.RulesText(new Card(2, definition, upgrade)).Contains("{p}"), "Rules must expose the actual upgraded numeric value.");
-            battle.AssertConservation();
+            var scaled = Fight(Deck("amplify"), [new Spawn(Attacker(1), new Cell(2, 1))], [supply]);
+            Play(scaled, "amplify");
+            Ok(scaled.UseSupply(0, Content.Supply(supply).Target == TargetKind.None ? null : new Cell(2, 1)));
+            int gained = card switch { "battery" => scaled.Ap - 4, "jam" => scaled.Enemies[0].Jammed - 1, _ => scaled.IntelRounds - 2 };
+            Check(gained == expected, $"A +4 amplifier must add exactly {expected} to {supply}, as the amplifier's text states.");
         }
     }
 
-    public static RunState AtRoom(int seed, RoomKind kind, int act = 1)
+    /// <summary>Every card, supply and leader ability resolves through the one effect table and prints real numbers.</summary>
+    public static void CardPool()
     {
-        var initial = new RunState(seed);
-        Ok(initial.StartAct(1));
-        var nodes = RunState.GenerateAct(seed, act);
-        var room = nodes.First(n => n.Kind == kind);
-        var snapshot = initial.SnapshotForSave() with
+        Equal(59, Content.Cards.Length, "The card pool changed size; update this check and the content lint.");
+        var resolved = new HashSet<EffectKind>();
+        foreach (var definition in Content.Cards)
+        foreach (bool upgrade in new[] { false, true })
         {
-            Act = act, Available = [room.Id], Current = null, Completed = [], ReplayNode = null,
-            Funds = 350, CompletedActs = act == 1 ? [] : [1]
-        };
-        var run = RunState.Restore(snapshot);
-        Ok(run.Enter(room.Id));
-        return run;
+            var board = new Board();
+            // Second Wave needs a defeated troop: its Runner is deployed onto a lethal hazard.
+            if (definition.Effect == EffectKind.Recall) board.Hazards[new Cell(2, 4)] = 99;
+            Card[] cards = [new(1, Content.Card("runner")), new(2, definition, upgrade)];
+            var battle = Fight(cards, supplies: ["charge"], stats: Sheet(new StatMod(Stat.FirstRoundAp, 1)), board: board);
+            Ok(battle.Play(1, new Cell(2, 4)));
+            if (definition.Effect == EffectKind.Recall) Check(battle.Troops.Count == 0, "The hazard must defeat the Runner.");
+            else battle.Troops[0].Hp = 5;
+            if (definition.Effect == EffectKind.RecoverSupply) Ok(battle.UseSupply(0, new Cell(2, 1)));
+            Cell? target = definition.Target == TargetKind.None ? null
+                : battle.CardTargets(2).OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
+            var result = battle.Play(2, target);
+            Check(result.Ok, $"{definition.Id}{(upgrade ? " +" : "")} must have a legal resolution: {result.Message}");
+            battle.AssertConservation();
+            resolved.Add(definition.Effect);
+
+            var card = new Card(2, definition, upgrade);
+            string rules = Content.RulesText(card), face = Content.FaceText(card);
+            Check(!rules.Contains("{p}") && !face.Contains("{p}") && face.Length > 0,
+                $"{definition.Id} must print its actual numeric value on the card and in the inspector.");
+            if (definition.Piece is { } kind)
+            {
+                var piece = Content.Pieces[kind];
+                Check(rules.Contains($"{piece.Hp + (upgrade ? 2 : 0)} HP / {piece.Damage + (upgrade ? 1 : 0)} ATK"),
+                    $"{definition.Id} must print its generated troop statistics.");
+            }
+            else
+            {
+                Equal(definition.Power + (upgrade ? definition.UpgradePower : 0), card.Power, $"{definition.Id} power.");
+                Check(rules.Contains(card.Power.ToString()), $"{definition.Id} must show its resolved power {card.Power}.");
+            }
+            if (upgrade)
+                Check(rules != Content.RulesText(new Card(2, definition)), $"Upgrading {definition.Id} must visibly change its rules.");
+        }
+
+        foreach (var supply in Content.Supplies)
+        foreach (bool amplified in new[] { false, true })
+        {
+            var battle = Fight(Deck("runner", "amplify"), supplies: [supply.Id]);
+            Ok(battle.Play(1, new Cell(2, 4)));
+            battle.Troops[0].Hp = 5;
+            if (amplified) Ok(battle.Play(2));
+            Cell? target = supply.Target == TargetKind.None ? null
+                : battle.SupplyTargets(0).OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
+            var result = battle.UseSupply(0, target);
+            Check(result.Ok && battle.Supplies.Count == 0, $"Supply {supply.Id} must resolve and leave the belt: {result.Message}");
+            battle.AssertConservation();
+            resolved.Add(supply.Effect);
+        }
+
+        foreach (var faction in Content.Factions)
+        {
+            var ability = faction.Leader.Ability;
+            var battle = Fight(Deck("runner", "network", "network"), supplies: ["charge"], ability: ability);
+            Ok(battle.Play(1, new Cell(2, 4)));
+            Cell? target = ability.Target == TargetKind.None ? null
+                : battle.AbilityTargets().OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
+            var result = battle.UseAbility(target);
+            Check(result.Ok, $"{ability.Name} must have a legal resolution: {result.Message}");
+            Check(ability.Cooldown > 0 && ability.Description.Length > 0 && !ability.Description.Contains("{p}"),
+                $"{ability.Name} needs a cooldown and plain rules text.");
+            battle.AssertConservation();
+            resolved.Add(ability.Effect);
+        }
+
+        var unused = Enum.GetValues<EffectKind>().Except(resolved).ToArray();
+        Check(unused.Length == 0, "Effects with no card, supply or ability using them: " + string.Join(", ", unused));
     }
 
     public static void Economy()
     {
-        var run = AtRoom(8, RoomKind.Vendor);
+        var run = AtSite(8, SiteKind.Exchange);
+        Check(run.Screen == RunScreen.Vendor && run.CurrentSite!.Kind == SiteKind.Exchange, "An Exchange opens the vendor.");
+        Check(run.Shop.Count(o => o.Kind == "card") == 6 && run.Shop.Count(o => o.Kind == "supply") == 3 && run.Shop.Count == 9,
+            "Vendors sell six cards and three supplies, and nothing else.");
+        Check(run.Shop.Where(o => o.Kind == "card").All(o => Content.Card(o.DefinitionId).Faction is null or FactionId.Resistance),
+            "Vendor cards come from the shared pool or the run's own faction.");
         int funds = run.Funds, count = run.Deck.Count;
         Ok(run.Purchase(0));
         Check(run.Funds == funds - run.Shop[0].Price && run.Deck.Count == count + 1, "Purchasing must charge once and add a unique instance.");
@@ -193,40 +236,80 @@ internal static class ExpansionChecks
         int firstId = run.Deck[0].Id;
         int price = run.RemovalPrice;
         Ok(run.RemoveCard(firstId));
-        Check(run.Deck.All(c => c.Id != firstId) && run.RemovalPrice == price + 15, "Paid removal must remove only its instance and increase its price.");
-        int relicIndex = run.Shop.ToList().FindIndex(o => o.Kind == "relic");
-        Ok(run.Purchase(relicIndex));
-        Check(run.Relics.Count == 1, "Purchased relic must be equipped for this run.");
+        Check(run.Deck.All(c => c.Id != firstId) && run.RemovalPrice == price + 20, "Paid removal must remove only its instance and increase its price.");
+
+        funds = run.Funds;
+        int refitted = run.Deck[0].Id;
+        Equal(70, run.RefitPrice, "First refit price.");
+        Ok(run.RefitCard(refitted));
+        Check(run.Deck.Single(c => c.Id == refitted).Upgraded && run.Deck.Count(c => c.Upgraded) == 1,
+            "A refit must upgrade exactly the chosen card.");
+        Check(run.Funds == funds - 70 && run.RefitPrice == 95, "A refit charges once and raises the next price by 25.");
+        Check(!run.RefitCard(refitted).Ok && !run.RefitCard(-1).Ok && run.Funds == funds - 70 && run.RefitPrice == 95,
+            "Refitting an upgraded or unknown card must be refused without charging.");
+
         int supplyIndex = run.Shop.ToList().FindIndex(o => o.Kind == "supply");
         Ok(run.Purchase(supplyIndex));
         Ok(run.Purchase(supplyIndex + 1));
         int before = run.Funds;
-        Check(!run.Purchase(supplyIndex + 2).Ok && run.Funds == before, "Full inventory must reject before spending funds.");
+        Check(run.Supplies.Count == run.SupplySlots && !run.Purchase(supplyIndex + 2).Ok && run.Funds == before,
+            "Full inventory must reject before spending funds.");
         Ok(run.SellSupply(0));
         Check(run.Supplies.Count == 2 && run.Funds > before, "Only the sold supply should disappear.");
         Ok(run.LeaveVendor());
-        Check(!run.Purchase(1).Ok, "Cannot buy after leaving the vendor.");
-        var a = RunState.GenerateAct(8, 1);
-        var b = RunState.GenerateAct(8, 1);
-        Check(a.Select(n => $"{n.Id}:{n.Kind}:{string.Join(',', n.Next)}").SequenceEqual(b.Select(n => $"{n.Id}:{n.Kind}:{string.Join(',', n.Next)}")), "Act generation must be deterministic.");
-        Check(a.Select(n => n.Column).Distinct().Count() == 9 && a.Any(n => n.Kind == RoomKind.Vendor), "Each full route has nine rooms and a vendor.");
-        Check(a.SelectMany(n => n.Next).All(id => a.Any(n => n.Id == id)), "Every route edge must have a destination.");
+        Check(!run.Purchase(1).Ok && !run.RefitCard(run.Deck[1].Id).Ok && !run.RemoveCard(run.Deck[1].Id).Ok,
+            "Cannot trade after leaving the vendor.");
+        Check(run.Screen == RunScreen.District && run.Completed.Contains(run.CurrentSite!.Id), "Leaving secures the Exchange.");
+
+        var poor = AtSite(8, SiteKind.Exchange, funds: 69);
+        Check(!poor.RefitCard(poor.Deck[0].Id).Ok && !poor.Deck[0].Upgraded && poor.Funds == 69, "A refit needs its full price.");
+
+        var broker = new RunState(8, FactionId.Syndicate, 2).SnapshotForSave();
+        var list = AtSite(broker, 1, site => site.Kind == SiteKind.Exchange).Shop;
+        var sale = AtSite(broker with { Doctrines = ["takeover"], Hp = 58 }, 1, site => site.Kind == SiteKind.Exchange).Shop;
+        Check(list.Zip(sale).All(pair => pair.First.DefinitionId == pair.Second.DefinitionId && pair.Second.Price == pair.First.Price * 75 / 100),
+            "Hostile Takeover takes 25% off every vendor price, rounded down, without changing the stock.");
+
+        var a = District.Generate(8, 1);
+        var b = District.Generate(8, 1);
+        Check(a.Sites.SequenceEqual(b.Sites), "District generation must be deterministic.");
+        Check(a.Sites.Select(s => s.Column).Distinct().Count() == District.Columns && a.Sites.Any(s => s.Kind == SiteKind.Exchange),
+            "Each district spans five columns and has an Exchange.");
+        Check(a.Sites.All(site => PathTo(a, site).All(id => a.Find(id) is not null)), "Every operation must be reachable through real sites.");
     }
 
     public static void RunProgression()
     {
         var run = new RunState(4);
-        Check(!run.StartAct(3).Ok && !run.StartAct(2).Ok, "Centre and later act must start locked.");
+        Check(!run.StartAct(RunState.FinaleAct).Ok && !run.StartAct(2).Ok, "Centre and later act must start locked.");
         Ok(run.StartAct(1));
-        Check(!run.Enter(run.Nodes.Last().Id).Ok, "Cannot skip straight to a boss.");
-        Ok(run.Enter("entry"));
+        Check(!run.Enter(run.District.Headquarters.Id).Ok, "Cannot skip straight to a boss.");
+        Ok(run.Enter(run.Available[0]));
         AutoPlayer.WinBattle(run.Battle!);
         Check(run.Battle!.Phase == Phase.Victory, "Opening fight should be completable with normal commands.");
+        int fought = run.Battle.OrganisationHp;
         Ok(run.FinishBattle());
         int funds = run.Funds;
+        Check(funds == RunState.BaseFunds + 14 && run.Hp == Math.Min(run.MaxHp, fought + 3), "A skirmish pays 14 funds and recovers 3 HP.");
         Check(!run.FinishBattle().Ok && run.Funds == funds, "Cannot duplicate battle funds.");
-        Ok(run.ClaimReward(run.Rewards[0].Id));
+        Check(run.Rewards.Count == 3 && run.Rewards.All(r => !r.Upgraded), "A skirmish offers three ordinary cards.");
+        Check(!run.ClaimReward(3).Ok && !run.ClaimReward(-1).Ok && run.Screen == RunScreen.Reward, "Only offered cards can be claimed.");
+        var chosen = run.Rewards[0].Card;
+        int size = run.Deck.Count;
+        Ok(run.ClaimReward(0));
+        Check(run.Deck.Count == size + 1 && run.Deck[^1].Definition == chosen && run.Deck.Select(c => c.Id).Distinct().Count() == size + 1,
+            "The claimed card joins the deck as one new instance.");
         Check(!run.ClaimReward(null).Ok, "Cannot claim a reward twice.");
+
+        var zone = AtSite(4, SiteKind.RedZone, funds: 0);
+        int belt = zone.Supplies.Count;
+        QuickWin(zone);
+        Check(zone.Funds == 28 && zone.Supplies.Count == belt + 1, "A red zone pays 28 funds and always yields a supply while a slot is free.");
+        Check(zone.Rewards.Count == 3 && zone.Rewards.All(r => r.Upgraded), "Red zone rewards arrive already upgraded.");
+        var veteran = zone.Rewards[1].Card;
+        Ok(zone.ClaimReward(1));
+        Check(zone.Deck[^1].Upgraded && zone.Deck[^1].Definition == veteran && zone.Deck.Count(c => c.Upgraded) == 1,
+            "The veteran card is upgraded exactly once; the rest of the deck is untouched.");
 
         var boundary = new RunState(9);
         Ok(boundary.StartAct(1));
@@ -235,20 +318,25 @@ internal static class ExpansionChecks
         Check(!one.CentreUnlocked && !one.StartAct(RunState.FinaleAct).Ok, "One district does not reach two-thirds.");
         var three = RunState.Restore(snapshot with { Screen = RunScreen.City, CompletedActs = [1, 2, 3] });
         Check(!three.CentreUnlocked, "Three of five is below two-thirds.");
+        Check(!three.StartAct(3).Ok && !three.StartAct(5).Ok, "Districts cannot be replayed or skipped.");
         var two = RunState.Restore(snapshot with { Screen = RunScreen.City, CompletedActs = [1, 2, 3, 4] });
         Check(two.CentreUnlocked, "Four districts must unlock the centre.");
         Ok(two.StartAct(RunState.FinaleAct));
+        Check(two.District.Sites.Count == 1 && two.Available.SequenceEqual(["finale"]), "The finale is a one-site district.");
         Ok(two.Enter("finale"));
         Check(two.Battle!.Enemies.Any(e => e.Definition.Id == Content.Architect.Id), "Central finale must have its own boss encounter.");
+        QuickWin(two);
+        Ok(two.ClaimReward(null));
+        Check(two.Screen == RunScreen.Complete && two.Available.Count == 0, "Beating the finale completes the run.");
     }
 
     public static void Saves()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "FutureDark-tests-" + Guid.NewGuid().ToString("N"));
+        string directory = Scratch("saves");
         try
         {
             var store = new RunSaveStore(directory);
-            var run = AtRoom(8, RoomKind.Vendor);
+            var run = AtSite(8, SiteKind.Exchange);
             var other = new RunState(8);
             store.Save(run);
             store.Save(other);
@@ -265,72 +353,61 @@ internal static class ExpansionChecks
 
             var fight = new RunState(4);
             Ok(fight.StartAct(1));
-            Ok(fight.Enter("entry"));
+            Ok(fight.Enter(fight.Available[0]));
             int[] initialHand = fight.Battle!.Hand.ToArray();
             End(fight.Battle);
             store.Save(fight);
             var restarted = store.Load(fight.RunId);
-            Check(restarted.Battle!.Round == 1 && restarted.Hp == RunState.MaxHp &&
+            Check(restarted.Battle!.Round == 1 && restarted.Hp == restarted.MaxHp &&
                 restarted.Battle.Hand.SequenceEqual(initialHand), "Combat saves must restore the exact seeded opening, not current turn state.");
         }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
+        finally { Cleanup(directory); }
     }
 
+    /// <summary>
+    /// Full seeded campaigns for every faction with the fixed tactical policy: five seeds each by default, so every
+    /// unlock tier is played once per faction. Odd seeds play the policy's strongest line; even seeds clear every
+    /// district and take nearly every card offered. When rebalancing, set FUTUREDARK_CAMPAIGN_SEEDS to widen the sweep,
+    /// FUTUREDARK_CAMPAIGN_TRACE=1 to print every decision and FUTUREDARK_CAMPAIGN_TALLY=1 to print what was played.
+    /// </summary>
     public static void Campaign()
     {
+        int seeds = int.TryParse(Environment.GetEnvironmentVariable("FUTUREDARK_CAMPAIGN_SEEDS"), out int requested) ? Math.Max(3, requested) : 5;
+        Action<string>? trace = Environment.GetEnvironmentVariable("FUTUREDARK_CAMPAIGN_TRACE") == "1" ? Console.WriteLine : null;
+        bool tally = Environment.GetEnvironmentVariable("FUTUREDARK_CAMPAIGN_TALLY") == "1";
         int wins = 0;
-        for (int seed = 1; seed <= 6; seed++)
+        try
         {
-            var run = new RunState(seed);
-            int transitions = 0;
-            while (run.Screen is not (RunScreen.Complete or RunScreen.Defeat))
+            foreach (var faction in Content.Factions)
             {
-                Check(++transitions <= 220, "Campaign must not get stuck on a room transition.");
-                switch (run.Screen)
+                AutoPlayer.Tally = tally ? [] : null;
+                int completed = 0, districts = 0;
+                for (int seed = 1; seed <= seeds; seed++)
                 {
-                    case RunScreen.City:
-                        Ok(run.StartAct(run.CentreUnlocked && seed % 2 == 0 || run.CompletedActs.Count == RunState.MainActCount
-                            ? RunState.FinaleAct : run.CompletedActs.Count + 1));
-                        break;
-                    case RunScreen.Map:
-                        string next = run.Available.OrderBy(id => run.Nodes.Single(n => n.Id == id).Kind == RoomKind.Elite ? 1 : 0).First();
-                        Ok(run.Enter(next));
-                        break;
-                    case RunScreen.Combat:
-                        AutoPlayer.WinBattle(run.Battle!);
-                        Ok(run.FinishBattle());
-                        break;
-                    case RunScreen.Reward:
-                        var reward = run.Rewards.FirstOrDefault(c => c.Id is "pulse" or "siege" or "corrode" or "detonate" or "mark" or "battery" or "network" or "marksman");
-                        Ok(run.ClaimReward(reward?.Id));
-                        break;
-                    case RunScreen.Event:
-                        var affordable = run.EventChoices.Where(c => c.Cost <= run.Funds).ToArray();
-                        var choice = affordable.FirstOrDefault(c => c.Id == "heal") ?? affordable.FirstOrDefault(c => c.Id == "upgrade" && run.Deck.Any(c => !c.Upgraded))
-                            ?? affordable.FirstOrDefault(c => c.Id == "cash") ?? affordable.Last();
-                        Ok(run.ResolveEvent(choice.Id, choice.Id == "upgrade" ? run.Deck.First(c => !c.Upgraded).Id : null));
-                        break;
-                    case RunScreen.Vendor:
-                        for (int i = 0; i < run.Shop.Count; i++)
-                        {
-                            var offer = run.Shop[i];
-                            if (run.Funds >= offer.Price && offer.Kind == "card" && offer.DefinitionId is "pulse" or "battery" or "siege" or "network")
-                                Ok(run.Purchase(i));
-                        }
-                        Ok(run.LeaveVendor());
-                        break;
+                    var run = new RunState(seed, faction.Id, (seed - 1) % (Unlocks.MaxTier + 1));
+                    var style = seed % 2 == 0 ? AutoPlayer.Style.Thorough : AutoPlayer.Style.Focused;
+                    int transitions = AutoPlayer.PlayCampaign(run, style, trace);
+                    Check(run.Screen is RunScreen.Complete or RunScreen.Defeat, "A campaign must end in victory or defeat.");
+                    Check(run.Hp >= 0 && run.Hp <= run.MaxHp && run.Deck.Count >= RunState.MinDeck && run.Supplies.Count <= run.SupplySlots &&
+                        run.Deck.All(c => c.Definition.Faction is null || c.Definition.Faction == faction.Id) &&
+                        run.Doctrines.All(id => Content.Doctrine(id).Faction is null || Content.Doctrine(id).Faction == faction.Id),
+                        "A finished run must still respect its limits and its faction's pools.");
+                    Console.WriteLine($"  {faction.Id,-10} seed {seed} tier {run.UnlockTier} {(style == AutoPlayer.Style.Thorough ? "thorough" : "focused"),-8}: " +
+                        $"{run.Screen,-8} act {run.Act}, districts {run.CompletedActs.Count}, " +
+                        $"HP {run.Hp}/{run.MaxHp}, wins {run.Victories}, deck {run.Deck.Count}, funds {run.Funds}, steps {transitions}, " +
+                        $"combos {run.TotalCombos}/{run.TotalEnemyCombos}, doctrines [{string.Join(", ", run.Doctrines)}]");
+                    districts += run.CompletedActs.Count;
+                    if (run.Screen != RunScreen.Complete) continue;
+                    completed++;
+                    Check(run.CompletedActs.Count >= 4 && run.Act == RunState.FinaleAct, "Completion requires at least four districts and the central boss.");
                 }
-            }
-            Console.WriteLine($"  city seed {seed}: {run.Screen}, act {run.Act}, HP {run.Hp}, wins {run.Victories}, player combos {run.TotalCombos}, enemy combos {run.TotalEnemyCombos}");
-            if (run.Screen == RunScreen.Complete)
-            {
-                wins++;
-                Check(run.CompletedActs.Count >= 4 && run.Act == RunState.FinaleAct, "Completion requires at least four districts and the central boss.");
+                Console.WriteLine($"  {faction.Id,-10} completed {completed}/{seeds}, districts cleared {districts}");
+                if (AutoPlayer.Tally is { } played)
+                    Console.WriteLine("    played: " + string.Join(", ", played.OrderByDescending(p => p.Value).ThenBy(p => p.Key).Select(p => $"{p.Key} {p.Value}")));
+                wins += completed;
             }
         }
+        finally { AutoPlayer.Tally = null; }
         Check(wins > 0, "At least one seeded full campaign must be completable by the fixed tactical policy.");
     }
 }
