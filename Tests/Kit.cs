@@ -48,22 +48,18 @@ internal static class Kit
         Ok(battle.Play(order, target, recruit.Id));
     }
 
+    /// <summary>Ends the turn and discards, so every piece carries out its default action. The enemy has not acted yet.</summary>
     public static void FireTeam(Combat battle)
     {
-        foreach (var t in battle.Troops.Where(t => t.CanAttack))
-        {
-            if (battle.Phase != Phase.Command) break;
-            var cells = battle.AttackCells(t.Kind, t.Cell);
-            if (battle.Enemies.Any(e => cells.Contains(e.Cell)) || battle.Board.Cover.Keys.Any(cells.Contains))
-                Ok(battle.Attack(t.Card.Id));
-        }
-    }
-
-    public static void End(Combat battle)
-    {
-        if (battle.Phase == Phase.Command) FireTeam(battle);
         if (battle.Phase == Phase.Command) Ok(battle.EndTurn());
         if (battle.Phase == Phase.Discard) Ok(battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray()));
+    }
+
+    /// <summary>Plays out the rest of the round: discard, the pieces' actions, then the enemy's stage.</summary>
+    public static void End(Combat battle)
+    {
+        FireTeam(battle);
+        if (battle.Phase == Phase.Enemy) Ok(battle.EnemyTurn());
         battle.AssertConservation();
     }
 

@@ -16,9 +16,10 @@ public static class CardPainter
             selected || hover ? category.Lightened(.25f) : category.Darkened(.4f));
         canvas.DrawRect(new Rect2(x, y, width, 29), new Color(category, .19f));
         canvas.DrawRect(new Rect2(x, y, 3, height), category);
-        Emblems.Draw(canvas, Emblems.Of(def.Kind), new Rect2(x + 6, y + 2, 26, 26), category);
-        canvas.DrawCircle(new Vector2(x + width - 21, y + 20), 11, unaffordable ? Palette.Line.Darkened(.3f) : Palette.Paper);
-        canvas.Centered(def.Effect == EffectKind.Deploy && def.Piece is null ? "1+" : def.Cost.ToString(), x + width - 21, y + 25, 13, unaffordable ? Palette.Muted : Palette.Ink, Palette.Mono);
+        // Cost sits top-left so it stays readable when a full hand overlaps.
+        Emblems.Draw(canvas, Emblems.Of(def.Kind), new Rect2(x + width - 32, y + 2, 26, 26), category);
+        canvas.DrawCircle(new Vector2(x + 21, y + 20), 11, unaffordable ? Palette.Line.Darkened(.3f) : Palette.Paper);
+        canvas.Centered(def.Effect == EffectKind.Deploy && def.Piece is null ? "1+" : def.Cost.ToString(), x + 21, y + 25, 13, unaffordable ? Palette.Muted : Palette.Ink, Palette.Mono);
         canvas.Paragraph(card.Name, x + 13, y + 50, width - 25, width < 160 ? 16 : 19, Palette.Paper, 2, Palette.Bold);
         Emblems.Draw(canvas, Emblems.Of(def), new Rect2(x + width - 72, y + 80, 66, 66), new Color(category, .16f));
         canvas.Rule(x + 13, y + 81, width - 26, category.Darkened(.5f));
@@ -35,6 +36,19 @@ public static class CardPainter
         if (def.Faction is { } faction)
             Emblems.Draw(canvas, Emblems.Of(faction), new Rect2(x + 40, y + height - 29, 24, 24), Palette.Faction(faction));
         if (key > 0) canvas.Tag($"[{key}]", x + width - 33, y + height - 13);
+    }
+
+    /// <summary>The back of a card: what the piles and cards in transit show.</summary>
+    public static void Back(CanvasItem canvas, Rect2 rect, Color tint, float alpha = 1)
+    {
+        canvas.DrawRect(rect, new Color(Palette.Raised, alpha));
+        canvas.DrawRect(rect, new Color(tint.Darkened(.2f), alpha), false, 1);
+        var inner = rect.Grow(-Mathf.Min(6, rect.Size.X * .12f));
+        canvas.DrawRect(inner, new Color(tint, alpha * .12f));
+        canvas.DrawRect(inner, new Color(tint, alpha * .4f), false, 1);
+        Vector2 c = rect.GetCenter();
+        float r = Mathf.Min(rect.Size.X, rect.Size.Y) * .2f;
+        canvas.DrawPolyline([c + new Vector2(0, -r), c + new Vector2(r, 0), c + new Vector2(0, r), c + new Vector2(-r, 0), c + new Vector2(0, -r)], new Color(tint, alpha * .7f), 1.5f, true);
     }
 }
 

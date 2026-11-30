@@ -4,7 +4,7 @@ A playable desktop tactical deckbuilding roguelike built in **Godot 4.7.2 .NET /
 
 Charcoal concrete, worn ivory typography and layered 2.5D pieces. Dossier cards use muted **olive troops, rust actions, blue block and purple board effects**. Ordinary fire is restrained: ivory tracers, sparks and quiet foley. Cyan and amber, the camera kick and the loud synthesized hit are kept for combinations and detonating fuel cells. No external art or audio.
 
-Four factions want the same city. Pick a leader, take five districts block by block, and break Central Command.
+Four factions want the same city. Pick a leader, take five districts block by block, and break Central Command. Every district is a different kind of place: a shanty town in one run, a sewer network in the next.
 
 ## Play
 
@@ -31,9 +31,18 @@ Import [project.godot](project.godot) in the Godot .NET project manager and pres
 
 Your leader starts at **HQ**, in the center of the friendly line. Its health **is** organisation HP. A hostile plans a route to fire on HQ unless one of your troops threatens it. Move HQ out of the committed pattern, block the approach, or break the firing lane to avoid the hit.
 
-There is **one command turn**. Play cards, use your leader ability, move and fire in any order. Each deployed character gets one basic move and one attack, even on arrival. Troops fire their whole pattern; HQ can relocate one orthogonal tile and take one aimed sidearm shot up to two tiles along a row or column. Extra moves and immediate attacks from cards are separate. **End Turn** forfeits unused orders.
+A turn is **one stage**, and it always runs in the same order:
 
-Your recruits wait in the visible **reserve strip**. Every recruit contributes a generic **Deploy** order to the combat deck; at least one opens in hand if you have reserves. Choose an order, a recruit, then any free friendly landing tile. The recruit sets the AP cost. A refitted recruit contributes **Forward Deploy**, which can land *any* recruit one row farther out.
+1. **Orders.** Play cards, use your leader ability and supplies, deploy recruits and move pieces, in any sequence. Every piece may move once and HQ may relocate one orthogonal tile. Nothing fires yet.
+2. **Discard.** End the turn and choose two cards to discard. The rest stay in your hand.
+3. **Action.** Every deployed piece carries out its **default action** by itself, in the order it was deployed: Medics treat, Sentinels shield and Operators disrupt, then each piece fires its whole attack pattern. Cards such as *Crossfire Order* arm a piece with an extra attack for this phase. Pieces hold fire on a fuel cell that would catch your own side. **HQ never attacks.**
+4. **Enemy.** Each hostile attempts its committed move and its routine action, and the next hand is dealt.
+
+Select a piece during orders to see exactly what it will hit when the turn ends, with the damage. The step the turn is on is lit beside the End Turn button.
+
+Your recruits wait in **reserve beside the field**. Every recruit contributes a generic **Deploy** order to the combat deck; at least one opens in hand if you have reserves. Click a recruit, then a marked landing tile: the order is taken from your hand and the recruit sets the AP cost. A refitted recruit contributes **Forward Deploy**, which can land *any* recruit one row farther out.
+
+The screen is three things: the field, your cards, and a slim bar of gauges and icons. Everything else is a tooltip on that bar (organisation HP and block, incoming damage, hostiles left, alert, funds, the zone you are in) or a dossier that appears in the corner of the field for whatever you point at.
 
 Climb marked ramps to the upper terraces: ranged fire gains **+2 damage per level above the target**. Walls and destructible cover interrupt fire. **Fire Control** and **Aegis** relays are field installations: they boost team damage or reduce incoming attacks for the battle, until enemy fire or entry disrupts the relay. Press **V** for an unobstructed tactical map.
 
@@ -47,25 +56,27 @@ The ground itself is in play:
 | **Uplink tower** | While your commander or a troop stands on it, every enemy plan is revealed. It sits on the best perch on the map. |
 | **Hazard** | Damage on entry and at the start of every enemy phase. |
 
-Select a piece and hover a tile to preview the path, the climb, and which enemies it could fire on from there. Reticles show what a shot would deal now; hovering a fuel cell outlines its blast.
+Select a piece and hover a tile to preview the path, the climb, and which enemies it could fire on from there. Reticles show what its default action will deal from where it stands; hovering a fuel cell outlines its blast.
 
 ### Controls
 
 | Input | Action |
 |---|---|
 | Click card / **1-9** | Select a targeted card; play an untargeted card immediately |
-| Click highlighted tile or piece | Deploy, target a card, supply or ability, or move the selected troop |
-| Click an enemy or cover / **Fire Pattern** | Fire the selected troop's pattern; HQ shoots only the clicked target |
+| Click a recruit beside the field | Take up a Deploy order for it; then click a marked landing tile |
+| Click a marked tile or piece | Deploy, target a card, supply or ability, or move the selected piece |
+| Click a piece | Select it: its moves, and what its default action will hit |
+| Click the draw or discard pile | Look through it |
 | **V** | Toggle between the raised field and the unobstructed tactical map |
 | **A** | Leader ability |
 | **S D F G** | Supply slots 1-4 |
-| **End Turn** / **Space** | Finish orders, confirm the required discards, or claim the sector |
+| **End Turn** / **Space** | End your orders, confirm the discard, or claim the sector |
 | **Arrows + Enter** | Board cursor in combat; block selection on the operations board |
 | **Tab / Shift+Tab**, **Enter** | Move between and activate buttons on every screen |
 | **Right-click / Escape** | Cancel a selection or close a panel; Escape with nothing selected pauses |
 | **H**, **M** | Field guide, mute |
 
-Hover a card, supply, the ability button or an enemy to read its full rules in the inspector on the right.
+Hover a card, supply, the leader ability, a pile, a recruit, any piece or a piece of terrain to read its full rules in the dossier at the corner of the field. Hover a gauge or icon in the top bar for what it means.
 
 ## Leaders
 
@@ -102,6 +113,26 @@ Different combinations stack. The cyan and amber link, the camera kick and the c
 
 ## Campaign
 
+### Zones
+
+Each of the five tiers of the city has **two possible zones**, and the run's seed decides which you get. Each has its own ground and layout, its own look, its own garrison with a signature ability, and its own commander. They grow more militarised toward the centre.
+
+| Tier | Zone | What is different | Commander |
+|---|---|---|---|
+| 1 | **Shanty Town** | Stilted shacks and scrap cover. Scavengers *pilfer*: you draw one fewer card next round | Mother Rust |
+| 1 | **Sewer Network** | Walkways over a flooded channel of toxic runoff. Lurkers *tunnel*: they surface on any open tile within three cells | The Sump King |
+| 2 | **Fortified Housing Block** | Balconies around a courtyard. Barricaders seal the ground behind shield walls | The Superintendent |
+| 2 | **Abandoned Warehouse** | Container stacks, a loading dock and far too much fuel. Dispatch Rigs keep rolling out loader drones | The Quartermaster |
+| 3 | **Transit Hub** | Two platforms across live track. Rail Runners strike along diagonals; Platform Turrets rake whole rows | The Stationmaster |
+| 3 | **Relay Station** | A mast hill on one flank. Jammers *scramble*: you have one less AP next round | The Listener |
+| 4 | **Checkpoint Plaza** | Civic steps over a barricaded boulevard. A Watchtower covers its whole column | The Prefect |
+| 4 | **Corporate Arcology** | Mezzanines over a glass concourse. Auditors pilfer *and* scramble | The Director |
+| 5 | **Military Garrison** | Bunkers and a firing step over open tarmac. Heavy Gunners rake rows; Shock Troopers vault in and shove | The Glass Marshal |
+| 5 | **Drone Foundry** | A gantry over slag channels. Assault Walkers pulse everything within two cells | The Assembly Core |
+| 6 | **Central Command** | Always last. Held by your faction's nemesis: The Architect (Resistance), High Marshal Brandt (Security), ARGUS, the Root Process (Collective), The Comptroller (Night Exchange) | |
+
+The middle column of every board is the street and is never built on. The city map shows which zone each district is in this run.
+
 ### Operations board and alert
 
 Each district is a **board of operations** on a 5x3 block grid rather than a fixed path. You start at the foothold column and may run any open operation next to territory you have secured; the headquarters sits on the far side.
@@ -125,8 +156,8 @@ Random relics are gone. Taking a headquarters offers **three doctrines**: perman
 
 ### Combat, economy and saves
 
-- Generated **7x6 to 9x8** battlefields with two levels of terraces, ramps, walls, destructible cover, hazards, fuel cells, supply caches and an uplink tower. Enemy squads move by piece-specific rules and commit their plans at round start.
-- Three AP, five draws, nine-card hand cap, retained hands and a two-card cleanup each round.
+- Generated **7x6 to 9x8** battlefields. Each zone has its own layout of two raised levels and ramps, and its own share of buildings, destructible cover, hazards and fuel cells, plus supply caches and an uplink tower. Enemy squads move by piece-specific rules and commit their plans at round start.
+- Three AP, five draws, nine-card hand cap, retained hands and a two-card discard each round.
 - Organisation HP (64) persists across the run; troops return fresh every fight. Enemy guard is capped at 12.
 - A shared wallet, kept tight: skirmishes pay 14 funds, red zones 28, headquarters 44, sabotage 8. The Night Exchange sells cards (50-65) and supplies (30-50), buys supplies back at half price, removes cards (60, +20 each time; minimum eight) and **refits** (upgrades) a card (70, +25 each time).
 - Eight supply types; carry three (Sable carries four) and use one per round during card play.
@@ -142,7 +173,7 @@ Title and pause menus share one options panel: four volume sliders, mute and mut
 ## Source layout
 
 - [Scripts/Rules](Scripts/Rules): engine-independent rules. `Core` (primitives, stat sheet), `Content` (cards, pieces, enemies, events, one file per faction), `Combat`, `Run`, `Progression`.
-- [Scripts/Presentation](Scripts/Presentation): Godot UI. `Game.cs` (app root), `Ui` (theme, widget factories, card and emblem painters), `Screens`, `Overlays`, `Combat` (board, hand, inspector), `Smoke`.
+- [Scripts/Presentation](Scripts/Presentation): Godot UI. `Game.cs` (app root), `Ui` (theme, widget factories, card and emblem painters), `Screens`, `Overlays`, `Combat` (board, zone themes, hand row, dossier), `Smoke`.
 - [Game design](docs/GAME_DESIGN.md) and [implementation guide](docs/GODOT_IMPLEMENTATION.md), including **how to add a card, doctrine, faction, screen or smoke scenario**.
 
 ## Validate
@@ -153,7 +184,7 @@ Package-free, deterministic C# rule tests:
 dotnet run --project .\Tests\FutureDark.Rules.Tests.csproj
 ```
 
-They cover the damage contract, phases, card-zone conservation, committed enemy plans, every card and leader ability, doctrines, the operations board and alert, saves, progression, content lint and full seeded campaigns for all four factions. Pass a word to run matching groups only, for example `-- doctrine`. Set `FUTUREDARK_CAMPAIGN_SEEDS` to widen the campaign sweep, `FUTUREDARK_CAMPAIGN_TALLY=1` to print which cards the policy played, and `FUTUREDARK_CAMPAIGN_TRACE=1` to print every decision.
+They cover the damage contract, the turn order and default actions, card-zone conservation, committed enemy plans, every card and leader ability, every zone's board, roster and signature ability, doctrines, the operations board and alert, saves, progression, content lint and full seeded campaigns for all four factions. Pass a word to run matching groups only, for example `-- doctrine`. Set `FUTUREDARK_CAMPAIGN_SEEDS` to widen the campaign sweep, `FUTUREDARK_CAMPAIGN_TALLY=1` to print which cards the policy played, and `FUTUREDARK_CAMPAIGN_TRACE=1` to print every decision.
 
 Native smoke scenarios drive the real UI with injected mouse and key events, assert the result and exit (0 = pass). They need a graphical session:
 
@@ -162,6 +193,6 @@ dotnet build .\FutureDark.csproj
 & $Godot --path . -- --smoke-test --smoke-screen=combo --screenshot=C:\absolute\path\combo.png
 ```
 
-Scenarios: `title`, `keyboard`, `leaders`, `options`, `guide`, `collection`, `city`, `liberated`, `district`, `lockdown`, `combat`, `act3`, `combo`, `preview`, `blast`, `enemyturn`, `orders`, `ability`, `vendor`, `event`, `reward`, `doctrine`, `doctrine-adopt`, `united`, `end`, `saves`, `pause`, `deck`, `sheet`. Most accept a faction suffix (`-resistance`, `-security`, `-collective`, `-syndicate`), for example `combat-syndicate`. Each run isolates settings, profile and saves in a temporary folder and removes it afterwards. `--screenshot` is optional.
+Scenarios: `title`, `keyboard`, `leaders`, `options`, `guide`, `collection`, `city`, `liberated`, `district`, `lockdown`, `combat`, `act3`, `combo`, `preview`, `blast`, `enemyturn`, `orders`, `ability`, `vendor`, `event`, `reward`, `doctrine`, `doctrine-adopt`, `united`, `end`, `saves`, `pause`, `deck`, `sheet`, plus `zone-NAME` (a skirmish in that zone) and `boss-NAME` (its headquarters) for `shanty`, `sewers`, `tenements`, `warehouse`, `transit`, `relay`, `checkpoint`, `arcology`, `garrison`, `foundry` and `command`. Most accept a faction suffix (`-resistance`, `-security`, `-collective`, `-syndicate`), for example `combat-syndicate`. Each run isolates settings, profile and saves in a temporary folder and removes it afterwards. `--screenshot` is optional.
 
 This remains a playable prototype. Multiplayer, mobile, production art and exported installers are deferred. Balance needs human playtesting; the automated campaign policy is a regression check, not a target win rate.

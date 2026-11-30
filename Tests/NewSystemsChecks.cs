@@ -11,25 +11,24 @@ internal static class NewSystemsChecks
         Equal(5, b.RawThreat);
         Check(b.Enemies[0].Plan.target == b.CommanderCell && !b.CanEnter(b.CommanderCell), "HQ is the baseline objective and occupies its tile.");
         Play(b, "runner", new Cell(2, 4));
-        Ok(b.CommanderAttack(enemy));
-        Check(!b.CommanderAttack(enemy).Ok && b.Enemies[0].Hp == 97, "HQ has one sidearm shot.");
         Ok(b.MoveCommander(new Cell(4, 5)));
         Check(!b.MoveCommander(new Cell(5, 5)).Ok && b.RawThreat == 0, "One relocation takes HQ out of the committed attack.");
         var runner = b.Troops.Single();
-        Ok(b.Move(runner.Card.Id, new Cell(3, 4)));
-        Ok(b.Attack(runner.Card.Id));
         Play(b, "volley", runner.Cell);
+        Ok(b.Move(runner.Card.Id, new Cell(3, 4)));
         Play(b, "march", runner.Cell);
-        Check(!runner.CanAttack && runner.MovesLeft == 1 && b.Enemies[0].Hp == 89,
-            "Bonus attacks and moves remain usable after the basic orders were spent.");
+        Check(runner is { ExtraAttacks: 1, MovesLeft: 1 } && b.Enemies[0].Hp == 100,
+            "Cards, moves and deployments interleave in one stage; nothing fires until the action phase.");
         Ok(b.EndTurn());
         Ok(b.ConfirmDiscard([]));
+        Check(b.Phase == Phase.Enemy && b.Enemies[0].Hp == 92 && runner.ExtraAttacks == 0 && b.Impacts.Select(i => i.Damage).SequenceEqual([3, 5]),
+            "After the discard the piece makes its default attack, then the extra attack its card armed. HQ does not fire.");
+        Ok(b.EnemyTurn());
         Check(b.OrganisationHp == 56 && runner.Hp == 6 && b.Enemies[0].Plan.target == runner.Cell,
             "The committed attack hits only the exposed recruit, whose firing pattern now threatens the attacker.");
-        Check(b.CommanderMoveReady && b.CommanderAttackReady && runner.MovesLeft == 1 && runner.CanAttack, "Orders refresh on the next command turn.");
+        Check(b.CommanderMoveReady && runner.MovesLeft == 1 && b.Phase == Phase.Command, "Orders refresh on the next command turn.");
         Ok(b.Move(runner.Card.Id, new Cell(2, 4)));
-        Ok(b.EndTurn());
-        Ok(b.ConfirmDiscard(b.Hand.Take(b.RequiredDiscards).ToArray()));
+        End(b);
         Equal(b.CommanderCell, b.Enemies[0].Plan.target, "Once the threat leaves, the enemy returns its attention to HQ.");
     }
 
@@ -70,22 +69,32 @@ internal static class NewSystemsChecks
 
     public static void Terrain()
     {
-        for (int act = 1; act <= RunState.FinaleAct; act++)
+        foreach (var zone in Zones.All.Values)
         for (int seed = 0; seed < 24; seed++)
         {
-            var board = Board.Generate(seed, act, 4);
-            Check(board.Connected(), $"Disconnected terrain: act {act}, seed {seed}.");
+            var board = Board.Generate(seed, zone, 4);
+            string where = $"{zone.Name}, seed {seed}";
+            Check(board.Zone == zone.Id && board.Connected(), $"Disconnected terrain: {where}.");
             Check(board.Width is >= 7 and <= 9 && board.Height is >= 6 and <= 8, "Boards must fit the agreed size range.");
-            Check(board.Walls.Count > 0 && board.Cover.Count > 0 && board.Hazards.Count > 0, "Layouts must contain real terrain systems.");
+            Check(board.Walls.Count > 0 && board.Cover.Count > 0 && board.Hazards.Count > 0, $"Layouts must contain real terrain systems: {where}.");
             Check(board.Deployment.All(board.Accessible), "Terrain must not block deployment.");
-            Check(board.Elevation.Values.Contains(2) && board.Deployment.Any(c => board.Level(c) == 1) && board.Ramps.Count > 0,
-                "Even the first district needs reachable upper terraces and a raised landing zone.");
-            Check(board.Volatile.Count >= 2 && board.Volatile.All(v => board.Cover[v.Key] == 2 && v.Value >= 6),
+            Check(board.Elevation.Values.Contains(2) && board.Elevation.Values.Contains(1) && board.Ramps.Count > 0,
+                $"Every zone needs a second level and stairs to reach it: {where}.");
+            Check(Enumerable.Range(0, board.Height).All(y => board.Accessible(new Cell(board.Width / 2, y)) && !board.Hazards.ContainsKey(new Cell(board.Width / 2, y))),
+                $"The street down the middle is never built on: {where}.");
+            Check(board.Volatile.Count >= 1 && board.Volatile.All(v => board.Cover[v.Key] == 2 && v.Value >= 6),
                 "Every layout carries fragile fuel cells.");
             Check(board.Features.Values.Count(f => f == FeatureKind.Uplink) == 1 && board.Features.Values.Contains(FeatureKind.Cache) &&
                 board.Features.Keys.All(c => board.Accessible(c) && !board.Hazards.ContainsKey(c) && !board.Deployment.Contains(c)),
                 "Every layout has one uplink and a cache on open ground outside the landing zone.");
             Check(board.Volatile.Keys.All(v => !Board.InBlast(v, new Cell(board.Width / 2, board.Height - 1))), "No fuel cell starts beside HQ.");
+        }
+        for (int act = 1; act <= RunState.MainActCount; act++)
+        {
+            Board first = Board.Generate(6, Zones.Variants(act)[0], 2), second = Board.Generate(6, Zones.Variants(act)[1], 2);
+            Check(!first.Elevation.OrderBy(p => p.Key.Y).ThenBy(p => p.Key.X).SequenceEqual(second.Elevation.OrderBy(p => p.Key.Y).ThenBy(p => p.Key.X)),
+                $"District {act}'s two zone types must not share a layout.");
+            Check(Board.Generate(6, act, 2).Zone == Zones.Variants(act)[0].Id, "The act overload builds the district's first zone type.");
         }
         var terrain = new Board();
         terrain.Terrain.Clear();

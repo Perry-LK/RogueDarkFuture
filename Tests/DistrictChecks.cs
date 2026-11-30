@@ -214,7 +214,9 @@ internal static class DistrictChecks
         Check(district.Sites.Where(s => !s.IsBoss).All(s => !locked.IsAvailable(s) && !locked.Enter(s.Id).Ok), "Every block is closed during lockdown.");
         Check(!RunState.Restore(origin with { Alert = 7, Completed = [foothold.Id] }).IsAvailable(hq), "One alert short, the headquarters is still out of reach.");
         Ok(locked.Enter(hq.Id));
-        Check(locked.Battle!.Enemies.Select(e => e.Hp).SequenceEqual([60, 21, 17, 18]) && locked.Battle.Enemies[0].Definition.Name == hq.Name,
+        var siege = locked.Zone;
+        Check(locked.Battle!.Enemies.Select(e => e.Hp).SequenceEqual([siege.Boss.Hp + 12, .. siege.Escort.Select(e => e.Hp + 4), siege.Grunt.Hp + 4]) &&
+            locked.Battle.Enemies[0].Definition.Name == hq.Name,
             "A locked-down headquarters fields its boss at +12 HP, its squad at +4 and an extra patrol.");
 
         var tipping = AtSite(3, SiteKind.Skirmish, alert: 7);
@@ -236,19 +238,28 @@ internal static class DistrictChecks
             tipping.Available.All(id => id.StartsWith("d2-0-")), "A new district starts at alert 0 with a fresh board.");
 
         // Alert tiers scale squads: +2 HP per tier up to two, an extra patrol from tier 2, a tougher boss in lockdown.
+        var zone = Zones.For(3, 1);
         int[] Squad(int act, Site site, int tier, params string[] flags)
-            => Encounters.Squad(act, site, new Random(9), tier, flags.ToHashSet()).Select(e => e.Hp).ToArray();
-        Check(Squad(1, foothold, 0).SequenceEqual([14, 13]) && Squad(1, foothold, 1).SequenceEqual([16, 15]), "Tier 1 adds 2 HP to every enemy.");
-        Check(Squad(1, foothold, 2).SequenceEqual([18, 17, 18]) && Squad(1, foothold, 3).SequenceEqual([18, 17, 18]), "Tier 2 adds 4 HP and a patrol.");
-        Check(Squad(1, hq, 0).SequenceEqual([48, 17, 13]) && Squad(1, hq, 1).SequenceEqual([50, 19, 15]) && Squad(1, hq, 2).SequenceEqual([52, 21, 17, 18]) &&
-            Squad(1, hq, 3).SequenceEqual([60, 21, 17, 18]), "Headquarters squads scale the same way, plus 8 boss HP in lockdown.");
-        Check(Squad(1, hq, 0, "sabotage").SequenceEqual([38, 17, 13]) && Squad(1, foothold, 0, "sabotage").SequenceEqual([14, 13]),
+            => Encounters.Squad(Zones.For(3, act), act, site, new Random(9), tier, flags.ToHashSet()).Select(e => e.Hp).ToArray();
+        int[] Plus(IEnumerable<int> hp, int amount) => hp.Select(h => h + amount).ToArray();
+        int[] opening = zone.Opening.Select(e => e.Hp).ToArray(), command = [zone.Boss.Hp, .. zone.Escort.Select(e => e.Hp)];
+        int grunt = zone.Grunt.Hp + 4;
+        Check(Squad(1, foothold, 0).SequenceEqual(opening) && Squad(1, foothold, 1).SequenceEqual(Plus(opening, 2)), "Tier 1 adds 2 HP to every enemy.");
+        Check(Squad(1, foothold, 2).SequenceEqual([.. Plus(opening, 4), grunt]) && Squad(1, foothold, 3).SequenceEqual([.. Plus(opening, 4), grunt]),
+            "Tier 2 adds 4 HP and one of the zone's rank and file.");
+        Check(Squad(1, hq, 0).SequenceEqual(command) && Squad(1, hq, 1).SequenceEqual(Plus(command, 2)) && Squad(1, hq, 2).SequenceEqual([.. Plus(command, 4), grunt]) &&
+            Squad(1, hq, 3).SequenceEqual([command[0] + 12, .. Plus(command.Skip(1), 4), grunt]), "Headquarters squads scale the same way, plus 8 boss HP in lockdown.");
+        Check(Squad(1, hq, 0, "sabotage").SequenceEqual([command[0] - 10, .. command.Skip(1)]) && Squad(1, foothold, 0, "sabotage").SequenceEqual(opening),
             "Command sabotage removes 10 HP from the district boss only.");
         var late = District.Generate(3, 4);
-        var prefect = Encounters.Squad(4, late.Headquarters, new Random(9), 0, new HashSet<string>());
-        Check(prefect.Select(e => e.Hp).SequenceEqual([69, 30, 22, 20]) && prefect[0].Name == late.Headquarters.Name,
-            "Later districts add rank HP (5 per district for the boss, 2 for the rest) and a patrol.");
-        Check(prefect[1].Routine.Single(step => step.Kind == EnemyActionKind.Attack).Power == 5, "From the fourth district attacks hit 1 harder.");
+        var civic = Zones.For(3, 4);
+        var prefect = Encounters.Squad(civic, 4, late.Headquarters, new Random(9), 0, new HashSet<string>());
+        Check(prefect.Select(e => e.Hp).SequenceEqual([civic.Boss.Hp + 15, .. Plus(civic.Escort.Select(e => e.Hp), 6), civic.Grunt.Hp + 6]) &&
+            prefect[0].Name == late.Headquarters.Name && late.Headquarters.Name == civic.Boss.Name,
+            "Later districts add rank HP (5 per district for the boss, 2 for the rest) and one more of the rank and file.");
+        static int[] Hits(EnemyDef enemy) => enemy.Routine.Where(s => s.Kind is EnemyActionKind.Attack or EnemyActionKind.Push).Select(s => s.Power).ToArray();
+        Check(Hits(prefect[1]).SequenceEqual(Plus(Hits(civic.Escort[0]), 1)) && Hits(prefect[0]).SequenceEqual(Plus(Hits(civic.Boss), 1)),
+            "From the fourth district attacks hit 1 harder.");
 
         foreach (var (alert, tier) in new[] { (0, 0), (1, 0), (2, 1), (4, 1), (5, 2) })
         {

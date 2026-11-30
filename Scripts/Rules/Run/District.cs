@@ -45,7 +45,9 @@ public sealed class District
     {
         if (act is < 1 or > RunState.FinaleAct) throw new ArgumentOutOfRangeException(nameof(act));
         if (act == RunState.FinaleAct)
-            return new District(act, [new Site("finale", "The Architect", "The last transmission", SiteKind.Headquarters, 0, 1)]);
+            return new District(act, [new Site("finale", "Central Command", "The room every order came from", SiteKind.Headquarters, 0, 1)]);
+
+        var zone = Zones.For(seed, act);
 
         var random = new Random(unchecked(seed * 31 + act * 1009));
         var slots = new List<(int Column, int Row)>();
@@ -80,14 +82,7 @@ public sealed class District
             kinds[slot] = roll < 18 ? SiteKind.Contact : roll < 38 && slot.Column >= 2 ? SiteKind.RedZone : SiteKind.Skirmish;
         }
 
-        var names = new Queue<string>((act switch
-        {
-            1 => new[] { "Abandoned tram", "Flooded arcade", "Service alley", "Rust market", "Checkpoint 09", "Stairwell C", "Dry canal", "Shuttered clinic" },
-            2 => ["Cooling yard", "Slag channel", "Assembly line", "Freight gantry", "Furnace approach", "Coke store", "Rail spur", "Press hall"],
-            3 => ["Relay station", "Signal trench", "Transit junction", "Camera nest", "Dead broadcast", "Switch room", "Antenna row", "Listening post"],
-            4 => ["Archive steps", "Tribunal square", "Records annex", "Ministry bridge", "Civic checkpoint", "Registry hall", "Clerks' court", "Seal office"],
-            _ => ["Skybridge", "Executive plaza", "Glass concourse", "Tower lobby", "Security exchange", "Atrium nine", "Mirror walk", "Penthouse lift"]
-        }).OrderBy(_ => random.Next()));
+        var names = new Queue<string>(zone.Places.OrderBy(_ => random.Next()));
         string Place() { string name = names.Dequeue(); names.Enqueue(name); return name; }
 
         var sites = slots.Select(slot =>
@@ -111,8 +106,7 @@ public sealed class District
             };
             return new Site($"d{act}-{slot.Column}-{slot.Row}", name, brief, kind, slot.Column, slot.Row, story.GetValueOrDefault(slot));
         }).ToList();
-        string boss = new[] { "The Warden", "The Furnace Marshal", "The Listener", "The Prefect", "The Glass Marshal" }[act - 1];
-        sites.Add(new Site($"d{act}-hq", boss, "District command. Doctrine and veteran card.", SiteKind.Headquarters, Columns - 1, 1));
+        sites.Add(new Site($"d{act}-hq", zone.Boss.Name, "District command. Doctrine and veteran card.", SiteKind.Headquarters, Columns - 1, 1));
         return new District(act, sites);
     }
 }

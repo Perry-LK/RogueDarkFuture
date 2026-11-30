@@ -80,13 +80,16 @@ public partial class CityMapView : Control
         for (int act = 1; act <= RunState.FinaleAct; act++)
         {
             bool taken = _run.CompletedActs.Contains(act), open = IsOpen(act);
-            string title = act == RunState.FinaleAct ? "Central Command" : $"{act:00} / {RunState.ActTitle(act)[4..]}";
-            string status = taken ? "Liberated" : open ? "Enter district >" : act == RunState.FinaleAct ? "Take four districts" : "No connection";
-            Vector2 centre = LabelPoint(act);
-            var box = new Rect2(centre - new Vector2(105, 36), new Vector2(210, 72));
+            bool centre = act == RunState.FinaleAct;
+            string title = centre ? "Central Command" : $"{act:00} / {RunState.ActTitle(act)[4..]}";
+            // What kind of place this district is in this run, or who is waiting at the centre.
+            string kind = centre ? Zones.Nemesis(_run.Faction.Id).Boss.Name : Zones.For(_run.Seed, act).Name;
+            string status = taken ? "Liberated" : open ? "Enter district >" : centre ? "Take four districts" : "No connection";
+            var box = new Rect2(LabelPoint(act) - new Vector2(112, 44), new Vector2(224, 88));
             this.Box(box, Palette.Ink, taken ? faction : open ? Palette.Paper.Darkened(.3f) : Palette.Line);
-            this.Text(title, box.Position.X + 12, box.Position.Y + 28, 17, Palette.Paper, Palette.Bold);
-            this.Text(status, box.Position.X + 12, box.Position.Y + 56, 15, taken ? faction.Lightened(.2f) : open ? Palette.Paper : Palette.Muted);
+            this.Text(title, box.Position.X + 12, box.Position.Y + 27, 17, Palette.Paper, Palette.Bold);
+            this.Tag(kind.ToUpperInvariant(), box.Position.X + 12, box.Position.Y + 47, ZoneTheme.Of(centre ? ZoneId.Command : Zones.For(_run.Seed, act).Id).Accent.Lerp(Palette.Muted, .35f));
+            this.Text(status, box.Position.X + 12, box.Position.Y + 73, 15, taken ? faction.Lightened(.2f) : open ? Palette.Paper : Palette.Muted);
         }
     }
 

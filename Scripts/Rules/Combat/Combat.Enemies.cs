@@ -13,6 +13,8 @@ public sealed partial class Combat
     private bool EnemyCanStep(Enemy enemy, Cell from, Cell cell)
     {
         int dx = Math.Abs(cell.X - from.X), dy = Math.Abs(cell.Y - from.Y);
+        // Tunnellers surface anywhere within three cells, whatever lies between.
+        if (enemy.Definition.Movement == EnemyMove.Tunnel) return dx + dy is >= 1 and <= 3;
         bool valid = enemy.Definition.Movement switch
         {
             EnemyMove.Step => dx + dy == 1,
@@ -175,11 +177,11 @@ public sealed partial class Combat
                     if (_enemies.Count < Board.EnemyCapacity && CanEnter(enemy.Plan.target))
                     {
                         int id = _enemies.Max(e => e.Id) + 1;
-                        var spawned = new Enemy(id, new Spawn(Content.ResponseDrone, enemy.Plan.target));
+                        var spawned = new Enemy(id, new Spawn(enemy.Definition.Spawns ?? Content.ResponseDrone, enemy.Plan.target));
                         spawned.Plan = new EnemyPlan(spawned.Cell, spawned.Cell, spawned.Cell, spawned.Cell);
                         _enemies.Add(spawned);
                         TriggerEnemyTile(spawned);
-                        AddLog("Response drone deployed. It acts starting next round.");
+                        AddLog($"{spawned.Definition.Name} deployed. It acts starting next round.");
                     }
                     else AddLog("Reinforcement blocked: landing zone occupied or squad at capacity.");
                     break;
@@ -201,6 +203,14 @@ public sealed partial class Combat
                         AddLog($"{enemy.Definition.Name} repairs {patient.Definition.Name}.");
                     }
                     else { enemy.Block = Math.Min(EnemyGuardCap, enemy.Block + 2); AddLog($"{enemy.Definition.Name} finds nothing to repair and braces."); }
+                    break;
+                case EnemyActionKind.Scramble:
+                    _apPenalty += enemy.Step.Power;
+                    AddLog($"{enemy.Definition.Name} scrambles your channels / {enemy.Step.Power} less AP next round.");
+                    break;
+                case EnemyActionKind.Pilfer:
+                    _drawPenalty += enemy.Step.Power;
+                    AddLog($"{enemy.Definition.Name} strips your supply line / draw {enemy.Step.Power} fewer next round.");
                     break;
                 case EnemyActionKind.Rest: AddLog($"{enemy.Definition.Name} rests."); break;
                 default: throw new InvalidOperationException("Unknown enemy routine.");

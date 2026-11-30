@@ -6,9 +6,52 @@ This section records the accepted direction of the current build. It supersedes 
 
 ### The commander turn
 
-HQ is the faction leader, not a second health pool. It starts at the center of the rear line and can move one tile and fire one sidearm shot. Enemies plan one move and one routine action per round. They seek a firing position on HQ unless a troop already threatens them. An attack only hits the commander if the actual firing lane still covers its current tile.
+HQ is the faction leader, not a second health pool. It starts at the center of the rear line and can relocate one tile a turn. **It has no attack.** Enemies plan one move and one routine action per round. They seek a firing position on HQ unless a troop already threatens them. An attack only hits the commander if the actual firing lane still covers its current tile.
 
-Cards, supplies, movement and player-triggered attacks share one command turn. Unused orders are forfeited at cleanup. One move and one attack are standard, with card-granted actions in addition. Troop dossiers populate the visible reserve; encounter hands contain generic Deploy orders instead. Choose any waiting recruit and any legal landing tile. A veteran adds a Forward Deploy order that also reaches the row in front of the deployment zone.
+A turn is one stage, in a fixed order. This supersedes the earlier build, in which the player triggered each attack and HQ carried a sidearm.
+
+1. **Orders.** Cards, supplies, the leader ability, deployments and moves share one phase and mix freely. Each piece has one move; cards can grant more. Nothing fires.
+2. **Discard.** Ending the turn asks for two discards (fewer if the hand is smaller, in which case it is automatic). The rest of the hand is kept.
+3. **Action.** Every deployed piece carries out its default action, in deployment order: its support effect (Medic treats adjacent troops, Sentinel shields them, Operator corrodes enemies within two cells), then its whole attack pattern, then any extra attacks cards armed it with this turn (Crossfire Order, Hit and Run, Decisive Push). A piece skips a fuel cell whose blast would reach its own side. The player does not aim: position is the decision.
+4. **Enemy.** Committed moves, then each enemy's routine action. Then the next round's draw.
+
+Troop dossiers populate the reserve shown beside the field; encounter hands contain generic Deploy orders instead. Choose any waiting recruit and any legal landing tile. A veteran adds a Forward Deploy order that also reaches the row in front of the deployment zone.
+
+**Why it changed.** Firing every piece by hand made a turn a long list of clicks whose outcome was already decided by where the pieces stood. Making the action automatic puts the whole decision into movement, placement and card timing, and makes a turn read the same way for both sides: orders, then everything acts.
+
+### Zones
+
+A district is no longer just a difficulty number. Each tier of the city has two zone types and `Zones.For(seed, act)` picks one per run; Central Command is always the sixth and last.
+
+| Tier | Zone | Layout | Signature | Commander |
+|---|---|---|---|---|
+| 1 | Shanty Town | Terraces | Scavenger: Pilfer (draw 1 fewer next round) | Mother Rust |
+| 1 | Sewer Network | Channel | Lurker: Tunnel (any open tile within 3) | The Sump King |
+| 2 | Fortified Housing Block | Courtyard | Barricader: Lockdown behind shield walls | The Superintendent |
+| 2 | Abandoned Warehouse | Docks | Dispatch Rig: summons Forklift Drones; four fuel cells | The Quartermaster |
+| 3 | Transit Hub | Platforms | Rail Runner: Diagonals; Platform Turret: Row | The Stationmaster |
+| 3 | Relay Station | Mound | Jammer: Scramble (1 less AP next round) | The Listener |
+| 4 | Checkpoint Plaza | Steps | Watchtower: holds, attack 7 down its column | The Prefect |
+| 4 | Corporate Arcology | Mezzanine | Auditor: Pilfer and Scramble | The Director |
+| 5 | Military Garrison | Trenches | Heavy Gunner: Row; Shock Trooper | The Glass Marshal |
+| 5 | Drone Foundry | Gantry | Assault Walker: Burst (every cell within 2) | The Assembly Core |
+| 6 | Central Command | Citadel | The player faction's nemesis | see below |
+
+- A zone owns its board generation (layout, and how many buildings, cover pieces, fuel cells and hazards), its squads, elites, opening fight, boss and boss escort, and the names of its operations.
+- Every layout has a second level and ramps. The middle column is the street: nothing is ever built on it, so there is always a lane between HQ and the far side.
+- Zone enemies are themed units built on shared archetypes (same routine shape, own name, look and step names) plus one or two signature units with a rule nobody else has.
+- **Nemesis.** The final boss depends on who the player is: The Architect (Resistance), High Marshal Brandt (Security), ARGUS, the Root Process (Collective), The Comptroller (Night Exchange). This answers the earlier open question about faction-specific bosses.
+- Presentation is a separate table (`ZoneTheme`): ground and street colours, one muted accent, what stands on a blocked tile, the cover style, the horizon, the weather and the hazard's name. Rules never read it.
+
+### Interface
+
+The combat screen is deliberately three things: the field, the row of cards, and a slim top bar.
+
+- The top bar has six gauges (organisation HP and block, incoming damage, hostiles left, alert, funds, zone) and six icons (deck, record, run sheet, guide, tactical view, pause). Each explains itself in a tooltip; nothing else is permanently on screen.
+- The dossier appears in the corner of the field only while something is pointed at or selected, and never takes the mouse.
+- Reserves stand beside the field as clickable pads. Clicking one takes up a Deploy order from the hand.
+- The card row holds, left to right: AP, the draw pile, the leader ability as a pinned card, the hand, supplies still held as small cards, the turn's four steps with the current one lit, and the discard pile under the End Turn button. A full hand overlaps; cost is top-left so it stays readable.
+- Cards travel: dealt face-down from the draw pile and turned over, thrown in an arc onto the discard pile, shuffled back across the row when the draw pile runs out, burnt when exhausted. Deals wait for the board to finish.
 
 Every district has connected terraces, a raised landing option and a second level to climb. Ranged attacks gain +2 per level of downhill fire. Fire Control Relays add attack damage; Aegis Relays mitigate enemy attacks. Both work team-wide and can be disrupted by a hostile entering or firing on their tile. The flat tactical view sacrifices silhouettes for unobstructed tile selection.
 
@@ -38,7 +81,7 @@ Four factions, one leader each, all playable from the first run. Factions share 
 
 - A **leader passive** is a set of stat modifiers active all run. A **leader ability** is used during card play, costs no AP, and recharges for a fixed number of rounds. Abilities resolve through the same effect pipeline as cards.
 - Rewards offer mostly faction cards (two thirds, rounded up) plus shared cards. Vendors stock three of each.
-- Security's campaign faces the same garrison as everyone else: Rook is taking command from the people who built it, not defending it. District-specific opposition per faction remains open.
+- Security's campaign faces the same garrisons as everyone else: Rook is taking command from the people who built it, not defending it. Only the final commander differs by faction.
 
 ### Doctrines replace relics
 
@@ -74,9 +117,9 @@ Three AP, five draws, nine-card hand, two-card cleanup; pick one card from an of
 
 ### Still open
 
-- Balance of the four factions and of alert pacing needs human playtesting.
+- Balance of the four factions, of the ten zones and of alert pacing needs human playtesting. The automated policy completes campaigns in every zone, which is a regression check and not a difficulty target.
 - Whether leaders should eventually be unlocked rather than all available.
-- Faction-specific narrative, bosses and events.
+- Faction-specific narrative and events. (Faction-specific final bosses now exist.)
 
 ## Five-district campaign (previous direction; still valid except where superseded above)
 

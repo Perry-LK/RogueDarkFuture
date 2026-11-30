@@ -326,7 +326,7 @@ internal static class ExpansionChecks
         Ok(two.StartAct(RunState.FinaleAct));
         Check(two.District.Sites.Count == 1 && two.Available.SequenceEqual(["finale"]), "The finale is a one-site district.");
         Ok(two.Enter("finale"));
-        Check(two.Battle!.Enemies.Any(e => e.Definition.Id == Content.Architect.Id), "Central finale must have its own boss encounter.");
+        Check(two.Battle!.Enemies[0].Definition.Id == Zones.Nemesis(FactionId.Resistance).Boss.Id, "Central finale must have its own boss encounter.");
         QuickWin(two);
         Ok(two.ClaimReward(null));
         Check(two.Screen == RunScreen.Complete && two.Available.Count == 0, "Beating the finale completes the run.");

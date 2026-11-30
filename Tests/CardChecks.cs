@@ -58,14 +58,28 @@ internal static class CardChecks
         End(kill);
         Check(kill.Enemies.Count == 1 && kill.Enemies[0].Corrosion == 0, "A killing hit leaves no corrosion behind.");
 
-        // Operator: at round start, enemies within 2 cells gain 1 corrosion.
+        // Operator: its default action corrodes enemies within 2 cells, then it attacks.
         b = Fight(Deck("operator"), [new Spawn(Rest(), new Cell(2, 2)), new Spawn(Rest(), new Cell(5, 0))]);
         Play(b, "operator", new Cell(2, 4));
-        Check(b.Ap == 1 && b.Enemies.All(e => e.Corrosion == 0), "The aura does nothing on deployment.");
+        Check(b.Ap == 1 && b.Enemies.All(e => e.Corrosion == 0), "Disrupt does nothing on deployment.");
+        FireTeam(b);
+        Check(b.Enemies[0].Hp == 98 && b.Enemies[0].Corrosion == 1 && b.Enemies[1].Corrosion == 0 &&
+            b.Impacts.Select(i => i.Kind).SequenceEqual([ImpactKind.Corrode, ImpactKind.Hit]), "In the action phase it corrodes enemies within 2 cells, then fires.");
         End(b);
-        Check(b.Enemies[0].Hp == 98 && b.Enemies[0].Corrosion == 1 && b.Enemies[1].Corrosion == 0, "The aura corrodes enemies within 2 cells at round start.");
+        Check(b.Enemies[0].Hp == 97 && b.Enemies[0].Corrosion == 0, "The stack ticks in the enemy stage that follows.");
         End(b);
-        Check(b.Enemies[0].Hp == 95 && b.Enemies[0].Corrosion == 1 && b.Enemies[1].Hp == 100, "Each round: a 2-damage shot, 1 corrosion damage, and a fresh stack.");
+        Check(b.Enemies[0].Hp == 94 && b.Enemies[1].Hp == 100, "Each round: a fresh stack, a 2-damage shot and 1 corrosion damage.");
+
+        // Sentinel and Field Medic: their default actions shield and treat adjacent troops before attacking.
+        b = Fight(Deck("sentinel", "medic", "runner"), [new Spawn(Attacker(3), new Cell(3, 3))], stats: Sheet(new StatMod(Stat.FirstRoundAp, 1)));
+        Play(b, "runner", new Cell(3, 4));
+        Play(b, "sentinel", new Cell(2, 4));
+        Play(b, "medic", new Cell(4, 4));
+        b.Troops[0].Hp = 5;
+        FireTeam(b);
+        Check(b.Troops[0] is { Hp: 6, Block: 2 } && b.Troops[1].Block == 0 && b.Troops[2].Block == 0, "The Runner between them is shielded for 2 and treated for 1.");
+        End(b);
+        Check(b.Troops[0] is { Hp: 5, Block: 0 }, "The block soaks 2 of the 3-damage volley and then expires.");
 
         // Fixer: +1 supply use each round while deployed.
         b = Fight(Deck("fixer", "network", "network", "network", "network"), supplies: ["shield", "shield", "shield"]);
@@ -94,7 +108,7 @@ internal static class CardChecks
         {
             ("trooper", ["Deploy 13 HP / 3 ATK", "1 orthogonal cell", "2 cells forward"]),
             ("drone", ["Deploy 6 HP / 2 ATK", "1 cell in any direction, ignoring ledges", "Hits apply 1 corrosion."]),
-            ("operator", ["Deploy 9 HP / 2 ATK", "2 cells in each orthogonal direction", "Enemies within 2 cells gain 1 corrosion at round start."]),
+            ("operator", ["Deploy 9 HP / 2 ATK", "2 cells in each orthogonal direction", "Default action DISRUPT: enemies within 2 cells gain 1 corrosion, then attacks."]),
             ("bruiser", ["Deploy 15 HP / 5 ATK", "Adjacent orthogonal cells"]),
             ("fixer", ["Deploy 9 HP / 2 ATK", "+1 supply use each round while deployed."])
         })
@@ -246,27 +260,28 @@ internal static class CardChecks
         Check(!b.Play(b.Hand[0]).Ok && b.Ap == 7 && b.Hand.Count == 6, "With an empty belt the card is refused.");
         b.AssertConservation();
 
-        // Hit and Run: an immediate attack at +2, then one extra move; the troop still attacks during orders.
+        // Hit and Run: one extra move now, and an extra attack at +2 in the action phase on top of the default one.
         b = Fight(Deck("runner", "hitrun"), [new Spawn(Rest(), new Cell(2, 3))]);
         Play(b, "runner", new Cell(2, 4));
         Play(b, "hitrun", new Cell(2, 4));
-        Check(b.Enemies[0].Hp == 95 && b.Troops[0].MovesLeft == 2 && !b.Troops[0].Marched, "Hit and Run strikes for 3 + 2 and grants a move.");
+        Check(b.Enemies[0].Hp == 100 && b.Troops[0] is { MovesLeft: 2, ExtraAttacks: 1, Marched: false }, "Hit and Run arms an extra attack and grants a move.");
 
         Ok(b.Move(1, new Cell(3, 4)));
         Ok(b.Move(1, new Cell(3, 3)));
         Check(!b.Move(1, new Cell(3, 2)).Ok && Preview(b).Damage == 3, "Exactly one extra move, and no Momentum without a march.");
         FireTeam(b);
-        Equal(92, b.Enemies[0].Hp, "The troop attacks again during orders.");
+        Equal(92, b.Enemies[0].Hp, "The default attack lands for 3, the armed one for 3 + 2.");
 
-        // Decisive Push: every troop attacks now at +1 and again during orders.
+        // Decisive Push: every troop makes an extra attack at +1 in the action phase.
         b = Fight(Deck("trooper", "trooper", "barrage"), [new Spawn(Rest(), new Cell(2, 2)), new Spawn(Rest(), new Cell(4, 3))],
             stats: Sheet(new StatMod(Stat.FirstRoundAp, 1)));
         Play(b, "trooper", new Cell(2, 4));
         Play(b, "trooper", new Cell(4, 4));
         Play(b, "barrage");
-        Check(b.Ap == 0 && b.Enemies.All(e => e.Hp == 96) && b.Impacts.Count == 2, "Decisive Push: both Troopers fire for 3 + 1.");
-        End(b);
-        Check(b.Enemies.All(e => e.Hp == 93), "The ordinary attack still follows.");
+        Check(b.Ap == 0 && b.Enemies.All(e => e.Hp == 100) && b.Troops.All(t => t.ExtraAttacks == 1), "Decisive Push arms both Troopers; nothing fires yet.");
+        FireTeam(b);
+        Check(b.Enemies.All(e => e.Hp == 93) && b.Impacts.Select(i => i.Damage).SequenceEqual([3, 4, 3, 4]) && b.Troops.All(t => t.ExtraAttacks == 0),
+            "Each Trooper makes its default attack, then the armed one for 3 + 1.");
     }
 
     public static void Bounty()

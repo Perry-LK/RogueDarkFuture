@@ -25,7 +25,12 @@ public partial class DistrictScreen : Screen
 
         string state = done ? "Secured." : open ? run.Lockdown ? "Open: the lockdown leaves nothing else to do." : "Open: next to territory you hold." :
             run.Lockdown ? "Closed by the lockdown." : site.IsBoss ? "Out of reach: secure a block beside the headquarters first." : "Out of reach: secure an adjacent block first.";
+        var zone = run.Zone;
         var side = Ui.VBox(10,
+            Ui.Label($"TIER {zone.Tier} / {zone.Name}".ToUpperInvariant(), UiTheme.Tag),
+            Ui.Label(zone.Tagline, wrap: true),
+            Ui.Label(zone.Terrain, UiTheme.Muted, true),
+            Ui.Rule(),
             Ui.Label("DISTRICT ALERT", UiTheme.Tag),
             AlertMeter.Create(run),
             Ui.Label(RunBar.AlertText(run), run.AlertTier >= 2 ? UiTheme.Warn : UiTheme.Muted, true),
@@ -47,7 +52,7 @@ public partial class DistrictScreen : Screen
     private static string Advice(SiteKind kind) => kind switch
     {
         SiteKind.RedZone => "Mutually supporting specialists. Breaking their setup is safer than trading damage.",
-        SiteKind.Skirmish => "Plans commit at round start. Intel shows exact values and destinations.",
+        SiteKind.Skirmish => "Plans commit at round start. Intel shows exact values and destinations. Your pieces fire by themselves when you end the turn.",
         SiteKind.Headquarters => "Bring supplies. Taking this command post liberates the district and offers a doctrine.",
         SiteKind.Exchange => "Stock is fixed for this visit and does not refresh on reload.",
         SiteKind.Sabotage => "A normal fight with a different payoff: the district sees less afterwards.",

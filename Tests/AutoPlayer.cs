@@ -265,7 +265,6 @@ internal static class AutoPlayer
                         Require(battle.Move(troop.Card.Id, cell));
                     }
                 }
-                Fire(battle);
                 if (battle.Phase == Phase.Command) Require(battle.EndTurn());
             }
             if (battle.Phase == Phase.Discard)
@@ -273,26 +272,9 @@ internal static class AutoPlayer
                 int[] discards = battle.Hand.OrderBy(id => KeepValue(battle, battle.GetCard(id))).Take(battle.RequiredDiscards).ToArray();
                 Require(battle.ConfirmDiscard(discards));
             }
+            if (battle.Phase == Phase.Enemy) Require(battle.EnemyTurn());
             battle.AssertConservation();
         }
-    }
-
-    /// <summary>Fires every troop and HQ, but never into a fuel cell whose blast would catch its own side.</summary>
-    private static void Fire(Combat battle)
-    {
-        bool Backfires(IEnumerable<Cell> cells) => cells.Any(c => battle.Board.Volatile.ContainsKey(c) &&
-            (Board.InBlast(c, battle.CommanderCell) || battle.Troops.Any(t => Board.InBlast(c, t.Cell))));
-        foreach (var troop in battle.Troops.ToArray())
-        {
-            if (battle.Phase != Phase.Command || !battle.Troops.Contains(troop) || !troop.CanAttack) continue;
-            var cells = battle.AttackCells(troop.Kind, troop.Cell);
-            if (Backfires(cells) || !battle.Enemies.Any(e => cells.Contains(e.Cell)) && !battle.Board.Cover.Keys.Any(cells.Contains)) continue;
-            Require(battle.Attack(troop.Card.Id));
-        }
-        if (battle.Phase != Phase.Command) return;
-        var shot = battle.CommanderTargets().Where(c => !Backfires([c]))
-            .OrderBy(c => battle.Enemies.Any(e => e.Cell == c) ? 0 : 1).ThenBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).FirstOrDefault();
-        if (shot.HasValue) Require(battle.CommanderAttack(shot.Value));
     }
 
     private static void Require(CommandResult result)

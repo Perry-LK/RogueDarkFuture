@@ -61,7 +61,7 @@ public static partial class Content
             var piece = Pieces[kind];
             return $"Deploy {piece.Hp + (card.Upgraded ? 2 : 0)} HP / {piece.Damage + (card.Upgraded ? 1 : 0)} ATK.\n" +
                 $"Move: {piece.MoveText}. Attack: {piece.AttackText}." + (piece.TraitText.Length > 0 ? "\n" + piece.TraitText : "") +
-                "\nStarts in reserve; contributes " + (card.Upgraded ? "a Forward Deploy order." : "a generic Deploy order.");
+                $"\nDefault action: {piece.ActionName}. Starts in reserve; contributes " + (card.Upgraded ? "a Forward Deploy order." : "a generic Deploy order.");
         }
         return def.Text.Replace("{p}", card.Power.ToString()) + (def.Exhaust ? "\nExhaust for this encounter." : "");
     }

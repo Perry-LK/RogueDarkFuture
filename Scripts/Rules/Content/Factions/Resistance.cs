@@ -35,9 +35,9 @@ public static partial class Content
             new("advance", "Advance Order", CardKind.Action, 1, TargetKind.None, EffectKind.Advance,
                 "All troops gain {p} extra moves this round. Counts as Forced March for Runners.", "MOMENTUM / Squad-wide repositioning", 1, 1, Tier: 3),
             new("volley", "Crossfire Order", CardKind.Action, 1, TargetKind.Troop, EffectKind.Volley,
-                "The selected troop immediately attacks its pattern with +{p} damage without spending its attack.", "A small squad can strike several times.", 2, Tier: 3),
+                "Arm one troop: in the action phase it attacks one extra time with +{p} damage.", "A small squad can strike several times.", 2, Tier: 3),
             new("hitrun", "Hit and Run", CardKind.Action, 1, TargetKind.Troop, EffectKind.HitRun,
-                "The selected troop attacks its pattern now with +{p} damage, then gains +1 move this round.", "Strike, then slip out of the committed fire lane.", 2, Tier: 4)
+                "One troop gains +1 move now and attacks one extra time in the action phase with +{p} damage.", "Reposition, then hit twice.", 2, Tier: 4)
         ],
         Doctrines:
         [

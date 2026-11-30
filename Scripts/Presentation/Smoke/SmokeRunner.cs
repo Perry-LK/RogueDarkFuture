@@ -104,8 +104,23 @@ public partial class SmokeRunner : Node
     private void ClickCard(string definition, float delay = .35f) => Step(() =>
     {
         int id = Battle.Hand.FirstOrDefault(card => Battle.GetCard(card).Definition.Id == definition, -1);
-        if (Check(id >= 0, $"No '{definition}' in hand.")) ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.RectOf(id).GetCenter());
+        if (Check(id >= 0, $"No '{definition}' in hand.")) ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.Grip(id));
     }, delay);
+    /// <summary>Clicks something else in the card row: the leader ability, a supply, a pile.</summary>
+    private void ClickRow(Func<Rect2> rect, float delay = .35f) => Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * rect().GetCenter()), delay);
+    private void ClickRecruit(int id) => Step(() =>
+    {
+        var pad = Fight.Board.RecruitRect(id);
+        if (Check(pad.HasArea(), $"Recruit {id} is not waiting in reserve.")) ClickAt(Fight.Board.GetGlobalTransformWithCanvas() * pad.GetCenter());
+    });
+    private void EndTurn()
+    {
+        Press("phase");
+        Step(() => Check(Battle.Phase == Phase.Discard && Battle.RequiredDiscards == 2, "Ending the turn must ask for the discard."));
+        Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.Grip(Battle.Hand[0])));
+        Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.Grip(Battle.Hand[1])));
+        Press("phase", .3f);
+    }
 
     // ---- Fixtures -------------------------------------------------------------------------------------------
 
@@ -146,6 +161,7 @@ public partial class SmokeRunner : Node
             if (battle.Phase == Phase.Command && pulse >= 0 && battle.Ap > 0) battle.Play(pulse, battle.Enemies[0].Cell);
             else if (battle.Phase == Phase.Command) battle.EndTurn();
             else if (battle.Phase == Phase.Discard) battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray());
+            else if (battle.Phase == Phase.Enemy) battle.EnemyTurn();
             else break;
         }
         Check(battle.Phase == Phase.Victory, "Fixture fight could not be won.");
@@ -166,6 +182,21 @@ public partial class SmokeRunner : Node
                 faction = candidate;
                 name = name[..name.LastIndexOf('-')];
             }
+
+        // zone-NAME opens a skirmish in that zone type, boss-NAME its headquarters: one scenario per kind of place.
+        if (name.StartsWith("zone-", StringComparison.Ordinal) || name.StartsWith("boss-", StringComparison.Ordinal))
+        {
+            if (!Enum.TryParse(name[5..], true, out ZoneId id)) { Fail($"Unknown zone in '{_scenario}'."); return; }
+            var zone = Zones.Of(id);
+            bool boss = name[0] == 'b' || id == ZoneId.Command;
+            int seed = Enumerable.Range(1, 400).First(s => Zones.For(s, zone.Tier).Id == id);
+            string commander = id == ZoneId.Command ? Zones.Nemesis(faction).Boss.Name : zone.Boss.Name;
+            Start(WithDeck(At(Fresh(faction, seed), boss ? SiteKind.Headquarters : SiteKind.Skirmish, zone.Tier), Content.Faction(faction).StarterDeck));
+            Step(() => Check(_game.Current is CombatScreen && Battle.Board.Zone == id && Battle.Enemies.Any(e => e.Definition.Name == commander) == boss,
+                $"{zone.Name} must open as its own kind of fight{(boss ? $", held by {commander}" : "")}."), 1.2f);
+            Finish();
+            return;
+        }
 
         switch (name)
         {
@@ -243,29 +274,28 @@ public partial class SmokeRunner : Node
                     }
                     Fail("No seed offered a Ghost Signal opening.");
                 }, .8f);
-                ClickCard("deploy");
-                Press("reserve-2");
+                // Clicking a recruit picks up the Deploy order in hand: no card click needed.
+                ClickRecruit(2);
+                Step(() => Check(Fight.SelectedRecruit == 2 && Fight.SelectedCard is { } order && Battle.GetCard(order).Definition.Effect == EffectKind.Deploy,
+                    "Clicking a waiting recruit must also take up a Deploy order."));
                 ClickCell(() => Battle.Board.Deployment.First(cell => Battle.CanEnter(cell) && Battle.Enemies.Any(e => Battle.AttackCells(PieceKind.Marksman, cell).Contains(e.Cell))));
-                Step(() => Check(Battle.Troops.Count == 1, "Clicking a deployment tile must deploy the selected troop."));
+                Step(() => Check(Battle.Troops.Count == 1 && Fight.SelectedTroop == Battle.Troops[0].Card.Id,
+                    "Clicking a deployment tile must deploy the recruit and leave it selected."));
                 ClickCard("recon");
-                ClickCell(() => Battle.Troops[0].Cell);
                 if (name == "preview")
                 {
-                    Step(() => Check(Fight.SelectedTroop == Battle.Troops[0].Card.Id && Battle.Troops[0].CanAttack,
-                        "A freshly deployed troop must be selectable with its attack ready."));
+                    ClickCell(() => Battle.Troops[0].Cell);
+                    Step(() => Check(Fight.SelectedTroop == Battle.Troops[0].Card.Id && Battle.Phase == Phase.Command && Battle.ComboHits == 0,
+                        "Selecting a piece previews its default action; nothing fires during orders."));
                     break;
                 }
-                Press("fire", .25f);
-                Step(() => Check(Battle.ComboHits > 0 && Fight.Effects.Any(e => e.Impact.Combos.Contains("GHOST SIGNAL")), "Recon + Marksman must connect Ghost Signal."), .5f, true);
+                EndTurn();
+                Step(() => Check(Battle.ComboHits > 0 && Fight.Effects.Any(e => e.Impact.Combos.Contains("GHOST SIGNAL")),
+                    "After the discard the Marksman must fire by itself and connect Ghost Signal."), .5f, true);
                 if (name == "enemyturn")
-                {
-                    Press("phase");
-                    Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.RectOf(Battle.Hand[0]).GetCenter()));
-                    Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.RectOf(Battle.Hand[1]).GetCenter()));
-                    Press("phase", .3f);
-                    Step(() => Check(Battle.Round == 2, "Confirming discards must resolve the enemy phase."), .2f, true);
-                }
-                Finish(true);
+                    Step(() => Check(Battle.Round == 2 && Battle.Phase == Phase.Command && Battle.Hand.Count > 0,
+                        "The enemy turn must follow the action phase by itself and deal the next hand."));
+                Finish(name == "combo");
                 return;
             case "blast":
                 Start(WithDeck(At(Fresh(faction), SiteKind.Skirmish), Pulses));
@@ -279,7 +309,7 @@ public partial class SmokeRunner : Node
                 return;
             case "ability":
                 Start(WithDeck(At(Fresh(faction), SiteKind.Skirmish), Content.Faction(faction).StarterDeck));
-                Press("ability");
+                ClickRow(() => Fight.Hand.AbilityRect);
                 if (Content.Faction(faction).Leader.Ability.Target != TargetKind.None) ClickCell(() => Battle.Enemies[0].Cell);
                 Step(() => Check(Battle.AbilityCooldown > 0 && Battle.Ap >= Combat.BaseAp, "A leader ability must go on cooldown and cost no AP."));
                 break;
@@ -299,7 +329,7 @@ public partial class SmokeRunner : Node
                 Step(() => Check(Fight.Board.Flat && Battle.Board.Cells.All(c => Fight.Board.CellAt(Fight.Board.CellPoint(c)) == c),
                     "Every tile must be pickable in tactical view, including tiles behind HQ, units and walls."));
                 ClickCard("deploy");
-                Press("reserve-2");
+                ClickRecruit(2);
                 ClickCell(() => Battle.Board.Deployment.First(Battle.CanEnter));
                 Step(() => Check(Battle.Troops.Single().Card.Id == 2 && Battle.Phase == Phase.Command, "Deploy must land the chosen recruit without closing card play."));
                 ClickCell(() => Battle.Troops[0].Cell);
@@ -353,6 +383,7 @@ public partial class SmokeRunner : Node
                     {
                         battle.EndTurn();
                         if (battle.Phase == Phase.Discard) battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray());
+                        if (battle.Phase == Phase.Enemy) battle.EnemyTurn();
                     }
                     _game.Do(_game.Run!.FinishBattle());
                 }, .6f);
@@ -364,7 +395,7 @@ public partial class SmokeRunner : Node
                 Press("leader-begin", .6f);
                 Press("district-1", .6f);
                 Press("site-begin", .8f);
-                Press("supply-0");
+                ClickRow(() => Fight.Hand.SupplyRect(0));
                 Step(() => Check(_game.Run!.Supplies.Count == Content.Faction(faction).StarterSupplies.Length - 1, "Using a supply must consume it."));
                 Step(() => Tap(Key.Escape));
                 Press("pause-menu", .6f);

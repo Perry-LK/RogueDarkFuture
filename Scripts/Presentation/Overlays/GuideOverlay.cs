@@ -7,15 +7,19 @@ public partial class GuideOverlay : Overlay
 {
     private static readonly (string Tab, string Title, string Text)[] Pages =
     [
-        ("THE ROUND", "Take command.",
-            "COMMAND — Draw 5 and spend 3 AP. Mix cards, supplies, your leader ability and field orders in any sequence. Each piece gets one move and one attack. Cards can grant extra moves or immediate attacks.\n\n" +
-            "DEPLOY — Choose an order, a waiting recruit, then a free tile in the friendly zone. Pay the recruit's listed AP. A veteran contributes a Forward Deploy order: any recruit can land one row farther out.\n\n" +
-            "FIRE — Select a troop and click an enemy in its pattern to fire on all covered targets. HQ instead takes one aimed shot. End Turn gives up unused orders. Discard up to 2 as prompted; other cards stay.\n\n" +
-            "ENEMIES — Each attempts its committed move and routine action. Deny the landing tile, leave the firing lane or jam the attacker."),
+        ("THE TURN", "One stage, then everything acts.",
+            "ORDERS — Draw 5 and spend 3 AP. Cards, supplies, your leader ability, deployments and moves mix in any sequence. Every piece may move once and HQ may relocate one tile. Nothing fires yet.\n\n" +
+            "DEPLOY — Recruits wait beside the field. Click one, then a marked tile in your zone: it takes a Deploy order from your hand and the recruit's own AP. A veteran's Forward Deploy order lands any recruit one row farther out.\n\n" +
+            "DISCARD — End the turn and choose 2 cards to discard. The rest stay in your hand.\n\n" +
+            "ACTION — Every deployed piece then carries out its default action by itself, in the order it was deployed. Medics treat, Sentinels shield and Operators disrupt first; then each piece fires its whole attack pattern. " +
+            "Cards such as Crossfire Order arm a piece with an extra attack for this phase. Pieces hold fire on a fuel cell that would catch your own side. HQ never attacks.\n\n" +
+            "ENEMY — Each hostile attempts its committed move and its routine action. Then the next hand is dealt.\n\n" +
+            "Select a piece during orders to see exactly what it will hit when the turn ends."),
         ("PROTECTION", "Protect your commander's position.",
-            "HQ is your leader on the field. Its HP is organisation HP. Enemies advance on HQ unless a deployed troop threatens them. An enemy shot only damages HQ if its committed firing pattern actually reaches the commander's tile.\n\n" +
-            "Organisation block and troop block are separate pools and both expire after the enemy phase. Enemy guard stays until it is broken, up to a maximum of 12.\n\n" +
-            "Use ramps to claim a perch: ranged attacks gain +2 per level above the target. Solid walls and destructible cover interrupt fire. Install Fire Control or Aegis relays in safe places for team-wide bonuses until enemy fire or entry disrupts them.\n\n" +
+            "HQ is your leader on the field. Its HP is organisation HP, and a hit on HQ is the only thing that costs it. Enemies advance on HQ unless a deployed troop threatens them. An enemy shot only lands if its committed firing pattern actually reaches the commander's tile.\n\n" +
+            "The warning gauge in the top bar is the damage aimed at HQ this turn. Step out of the lane, block it, or give the attacker something closer to deal with.\n\n" +
+            "Organisation block and troop block are separate pools and both expire after the enemy turn. Enemy guard stays until it is broken, up to a maximum of 12.\n\n" +
+            "Use ramps to claim a perch: ranged attacks gain +2 per level above the target. Buildings and destructible cover interrupt fire. Install Fire Control or Aegis relays in safe places for team-wide bonuses until enemy fire or entry disrupts them.\n\n" +
             "Organisation HP carries through the run. Troops return at full strength next fight."),
         ("TERRAIN", "The ground is a weapon.",
             "FUEL CELLS — fragile cover. Destroy one and it hits everything within one cell, friend or foe, and sets off the fuel cell next to it. " +
@@ -25,6 +29,15 @@ public partial class GuideOverlay : Overlay
             "SUPPLY CACHE — the first friendly piece to step on it gains 1 AP and draws a card. A hostile that gets there first removes it.\n\n" +
             "UPLINK — while your commander or a troop stands on the tower, every enemy plan is revealed. It sits on the best perch on the map.\n\n" +
             "Select a piece and hover a tile to see the path, the climb, and who it could fire on from there. Hover a fuel cell to see its blast."),
+        ("ZONES", "Every district is a different kind of place.",
+            "Each tier of the city has two possible zones and the run decides which you get. Each has its own ground, its own garrison and a commander of its own. They grow more militarised toward the centre.\n\n" +
+            "TIER 1 — SHANTY TOWN: Scavengers pilfer your next draw.  /  SEWER NETWORK: Lurkers tunnel past your line and surface within three cells.\n\n" +
+            "TIER 2 — FORTIFIED HOUSING BLOCK: Barricaders seal the ground behind shield walls.  /  ABANDONED WAREHOUSE: far too much fuel, and rigs that keep rolling out drones.\n\n" +
+            "TIER 3 — TRANSIT HUB: Rail Runners strike along diagonals and turrets rake whole rows.  /  RELAY STATION: Jammers scramble your AP for the next round.\n\n" +
+            "TIER 4 — CHECKPOINT PLAZA: a Watchtower covers its whole column.  /  CORPORATE ARCOLOGY: Auditors bleed both your cards and your AP.\n\n" +
+            "TIER 5 — MILITARY GARRISON: Heavy Gunners and Shock Troopers.  /  DRONE FOUNDRY: Assault Walkers pulse everything within two cells.\n\n" +
+            "CENTRAL COMMAND is always last. Who holds it depends on who you are: every leader has a nemesis.\n\n" +
+            "The route icon in the top bar describes the zone you are fighting in."),
         ("COMBINATIONS", "Connections, not just troops.",
             "Colour and sound appear only when a combination removes enemy HP.\n\n" +
             "GHOST SIGNAL — intel active + a Marksman's attack: +3.\n" +
@@ -47,12 +60,13 @@ public partial class GuideOverlay : Overlay
             "Beating a headquarters offers DOCTRINES: permanent changes for the rest of the run, each with a real cost. You may decline them all.\n\n" +
             "XP from finished runs unlocks more cards and doctrines for every leader. It never adds raw power."),
         ("CONTROLS", "Mouse or keyboard.",
-            "1-9  select or play a card          SPACE  advance the phase\n" +
+            "1-9  select or play a card          SPACE  end the turn / confirm the discard\n" +
             "A  leader ability                    S D F G  supplies\n" +
             "ARROWS + ENTER  board cursor         TAB  move between buttons\n" +
             "ESC / RIGHT CLICK  cancel, then pause\n" +
             "H  this guide                        M  mute\n\n" +
-            "V  toggle the flat tactical map to select any obscured tile. Click HQ or a troop for moves and targets. Inspect a hostile to read its role and, when observed, its exact plan.")
+            "V  toggle the flat tactical map to select any obscured tile. Click HQ or a troop for its moves and its default action. Hover anything for its dossier in the corner of the field.\n\n" +
+            "The top bar holds everything else: hover a gauge for what it means, click the piles beside your hand to look through them.")
     ];
 
     private int _page;

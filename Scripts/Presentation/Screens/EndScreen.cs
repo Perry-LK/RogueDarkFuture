@@ -20,7 +20,7 @@ public partial class EndScreen : Screen
             Ui.Label(victory ? "CENTRAL COMMAND / CITY TAKEN" : "TRANSMISSION ENDED / ORGANISATION LOST", UiTheme.Tag),
             Ui.Spacer(),
             headline,
-            Ui.Label(victory ? $"The Architect is down. For one night the city belongs to {run.Faction.Name}."
+            Ui.Label(victory ? $"{Zones.Nemesis(run.Faction.Id).Boss.Name} is down. For one night the city belongs to {run.Faction.Name}."
                 : "The city folds back into its routine. Your combinations were not enough. This time.", UiTheme.Muted, true),
             Ui.Rule(),
             Ui.HBox(24, Figure($"{run.Victories:00}", "OPERATIONS WON"), Figure($"{run.CompletedActs.Count}/{RunState.MainActCount}", "DISTRICTS"),

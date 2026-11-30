@@ -2,7 +2,8 @@ namespace FutureDark.Rules;
 
 /// <summary>
 /// One encounter: card zones, phases, the board and both squads.
-/// Command (interleaved cards, moves and attacks) -> discard -> enemy resolution -> next round.
+/// One stage per side: Command (cards, moves and deployments in any order) -> discard -> every piece carries out
+/// its default action -> the enemy moves and acts the same way -> next round.
 /// Partials: Effects (cards, supplies, leader ability), Enemies (plans and resolution), Terrain.
 /// </summary>
 public sealed partial class Combat
@@ -35,8 +36,8 @@ public sealed partial class Combat
     public int OrganisationBlock { get; private set; }
     public Cell CommanderCell { get; private set; }
     public bool CommanderMoveReady { get; private set; }
-    public bool CommanderAttackReady { get; private set; }
     private bool _commanderRooted;
+    private int _apPenalty, _drawPenalty;
     public IReadOnlyList<Card> Reserve => _reserve;
     public IEnumerable<Card> Fallen => _fallen.Select(t => t.Card);
     public int IntelRounds { get; private set; }
@@ -129,7 +130,7 @@ public sealed partial class Combat
     {
         Round++;
         bool first = Round == 1;
-        Ap = Math.Max(1, BaseAp + _stats[Stat.ApPerRound] + (first ? _stats[Stat.FirstRoundAp] : 0));
+        Ap = Math.Max(1, BaseAp + _stats[Stat.ApPerRound] + (first ? _stats[Stat.FirstRoundAp] : 0) - _apPenalty);
         SupplyUses = Math.Max(0, 1 + _stats[Stat.SupplyUses]) + _troops.Count(t => t.Piece.Aura == Aura.Supply);
         OrganisationBlock += Math.Max(0, _stats[Stat.RoundBlock] + (first ? _stats[Stat.StartBlock] : 0));
         if (first) IntelRounds = Math.Max(IntelRounds, _stats[Stat.OpeningIntel]);
@@ -137,23 +138,18 @@ public sealed partial class Combat
         StrikeBonus = 0;
         CommanderMoveReady = !_commanderRooted;
         _commanderRooted = false;
-        CommanderAttackReady = true;
         foreach (var troop in _troops)
         {
-            troop.CanAttack = true;
+            troop.Orders.Clear();
             troop.MovesLeft = troop.RootedRounds > 0 ? 0 : troop.Piece.Moves;
             troop.RootedRounds = Math.Max(0, troop.RootedRounds - 1);
             troop.MovesMade = 0;
             troop.Marched = false;
             troop.AttackBonus = troop.HoldBonus = troop.OverclockBonus = 0;
-            var neighbours = _troops.Where(t => t != troop && t.Cell.Distance(troop.Cell) <= 1).ToArray();
-            troop.Hp = Math.Min(troop.MaxHp, troop.Hp + neighbours.Count(t => t.Piece.Aura == Aura.Heal));
-            troop.Block += neighbours.Count(t => t.Piece.Aura == Aura.Guard) * 2 + (neighbours.Length > 0 ? Math.Max(0, _stats[Stat.FormationBlock]) : 0);
+            if (_troops.Any(t => t != troop && t.Cell.Distance(troop.Cell) <= 1)) troop.Block += Math.Max(0, _stats[Stat.FormationBlock]);
         }
-        foreach (var source in _troops.Where(t => t.Piece.Aura == Aura.Corrode))
-        foreach (var enemy in _enemies.Where(e => e.Cell.Distance(source.Cell) <= 2))
-            enemy.Corrosion++;
-        DrawCards(Math.Max(1, BaseDraw + _stats[Stat.DrawPerRound] + (first ? _stats[Stat.FirstRoundDraw] : 0)));
+        DrawCards(Math.Max(1, BaseDraw + _stats[Stat.DrawPerRound] + (first ? _stats[Stat.FirstRoundDraw] : 0) - _drawPenalty));
+        _apPenalty = _drawPenalty = 0;
         Phase = Phase.Command;
         PlanEnemies();
         AddLog($"Round {Round:00} / {Ap} AP. Enemy plans committed.");
@@ -276,20 +272,6 @@ public sealed partial class Combat
         return CommandResult.Success();
     }
 
-    public CommandResult Attack(int cardId)
-    {
-        var troop = _troops.SingleOrDefault(t => t.Card.Id == cardId);
-        if (Phase != Phase.Command || troop is not { CanAttack: true }) return CommandResult.Reject("No attack available.");
-        var cells = AttackCells(troop.Kind, troop.Cell);
-        if (!_enemies.Any(e => cells.Contains(e.Cell)) && !Board.Cover.Keys.Any(cells.Contains))
-            return CommandResult.Reject("No enemy or cover in this firing pattern.");
-        _impacts.Clear();
-        troop.CanAttack = false;
-        TroopAttack(troop);
-        CheckVictory();
-        return CommandResult.Success();
-    }
-
     public HashSet<Cell> CommanderMoves() => Phase == Phase.Command && CommanderMoveReady
         ? Board.Cells.Where(c => CommanderCell.Distance(c) == 1 && CanEnter(c) && Board.CanTraverse(CommanderCell, c)).ToHashSet() : [];
 
@@ -306,24 +288,6 @@ public sealed partial class Combat
             HitCommander(hazard.Power, cell);
             _commanderRooted = true;
         }
-        return CommandResult.Success();
-    }
-
-    public HashSet<Cell> CommanderTargets() => Phase == Phase.Command && CommanderAttackReady
-        ? _enemies.Select(e => e.Cell).Concat(Board.Cover.Keys).Where(c => Patterns.Covers(AttackPattern.Cross, 2, CommanderCell, c)
-            && Board.ClearFire(CommanderCell, c)).ToHashSet() : [];
-
-    public int CommanderShotPower(Cell target) => 3 + RelayPower(TileKind.FireRelay) + HeightBonus(CommanderCell, target);
-
-    public CommandResult CommanderAttack(Cell cell)
-    {
-        if (!CommanderTargets().Contains(cell)) return CommandResult.Reject("No commander shot available at that tile.");
-        _impacts.Clear();
-        CommanderAttackReady = false;
-        int power = CommanderShotPower(cell);
-        if (Board.Cover.ContainsKey(cell)) HitCover(cell, power, CommanderCell);
-        else HitEnemy(_enemies.Single(e => e.Cell == cell), power, CommanderCell);
-        CheckVictory();
         return CommandResult.Success();
     }
 
@@ -381,8 +345,68 @@ public sealed partial class Combat
             _discard.Add(id);
             _zones[id] = Zone.Discard;
         }
+        _impacts.Clear();
+        AddLog("ACTION / Every piece carries out its default action.");
+        ResolvePieces();
+        CheckVictory();
+        if (Phase == Phase.Discard) Phase = Phase.Enemy;
+        return CommandResult.Success();
+    }
+
+    /// <summary>The enemy's stage: committed moves, then each unit's routine action. Starts the next round.</summary>
+    public CommandResult EnemyTurn()
+    {
+        if (Phase != Phase.Enemy) return CommandResult.Reject("The enemy acts after your pieces.");
         ResolveEnemies();
         return CommandResult.Success();
+    }
+
+    /// <summary>
+    /// The action phase. After the discard every deployed piece carries out its default action in deployment order
+    /// (its support effect, then its attack pattern), followed by any extra attacks that cards armed it with this turn.
+    /// HQ has no default action.
+    /// </summary>
+    private void ResolvePieces()
+    {
+        foreach (var troop in _troops.ToArray())
+        {
+            if (!_troops.Contains(troop)) continue;
+            Support(troop);
+            TroopAttack(troop);
+            foreach (int bonus in troop.Orders.ToArray())
+                if (_troops.Contains(troop) && Phase != Phase.Defeat) TroopAttack(troop, bonus);
+            troop.Orders.Clear();
+            if (Phase == Phase.Defeat) return;
+        }
+    }
+
+    private void Support(Troop troop)
+    {
+        var neighbours = _troops.Where(t => t != troop && t.Cell.Distance(troop.Cell) <= 1).ToArray();
+        switch (troop.Piece.Aura)
+        {
+            case Aura.Heal:
+                foreach (var ally in neighbours.Where(t => t.Hp < t.MaxHp))
+                {
+                    ally.Hp++;
+                    _impacts.Add(new Impact(troop.Cell, ally.Cell, 1, [], Kind: ImpactKind.Heal));
+                }
+                break;
+            case Aura.Guard:
+                foreach (var ally in neighbours)
+                {
+                    ally.Block += 2;
+                    _impacts.Add(new Impact(troop.Cell, ally.Cell, 2, [], Kind: ImpactKind.Guard));
+                }
+                break;
+            case Aura.Corrode:
+                foreach (var enemy in _enemies.Where(e => e.Cell.Distance(troop.Cell) <= 2))
+                {
+                    enemy.Corrosion++;
+                    _impacts.Add(new Impact(troop.Cell, enemy.Cell, 1, [], Kind: ImpactKind.Corrode));
+                }
+                break;
+        }
     }
 
     private void SetTile(TileEffect tile)
@@ -415,6 +439,8 @@ public sealed partial class Combat
             EnemyActionKind.Hazard => "HAZARD",
             EnemyActionKind.Push => "PUSH",
             EnemyActionKind.Repair => "REPAIR",
+            EnemyActionKind.Scramble => "SCRAMBLE",
+            EnemyActionKind.Pilfer => "PILFER",
             _ => throw new InvalidOperationException("Invalid intent.")
         };
         string detail = !observed ? "SIGNAL OBSCURED" : enemy.Step.Kind switch
@@ -424,6 +450,8 @@ public sealed partial class Combat
             EnemyActionKind.Reinforce => $"{enemy.Step.Name} / +{enemy.Step.Power} guard",
             EnemyActionKind.Repair => $"{enemy.Step.Name} / heal a nearby ally {enemy.Step.Power}",
             EnemyActionKind.Lockdown => $"{enemy.Step.Name} / deny marked tiles",
+            EnemyActionKind.Scramble => $"{enemy.Step.Name} / you have {enemy.Step.Power} less AP next round",
+            EnemyActionKind.Pilfer => $"{enemy.Step.Name} / you draw {enemy.Step.Power} fewer next round",
             _ => enemy.Step.Name
         };
         if (enemy.Jammed > 0) { label = "JAMMED"; detail = "Plan interrupted for this enemy phase."; }

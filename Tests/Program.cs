@@ -5,6 +5,8 @@ var tests = new (string Name, Action Test)[]
     ("commander and troops interleave cards, moves and attacks against committed threats", NewSystemsChecks.CommanderOrders),
     ("forward deployment and field relays persist until disrupted", NewSystemsChecks.ForwardDeploymentAndRelays),
     ("fuel cells chain, caches and uplinks reward position, and ledges turn shoves into falls", NewSystemsChecks.Environment),
+    ("every district has two zone types with their own enemies, and each leader has their own final boss", ZoneChecks.Catalogue),
+    ("zone signature abilities scramble AP, pilfer draws, tunnel, pulse and summon as described", ZoneChecks.Abilities),
     ("each recipient independently consumes block and receives full attack", CoreChecks.IndependentBlock),
     ("non-attacks do not damage and enemy guard persists through routines", CoreChecks.Routines),
     ("defeated cards stay unavailable; next combat resets troops and upgrades", CoreChecks.TroopLifecycle),

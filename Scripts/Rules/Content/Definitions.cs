@@ -2,7 +2,7 @@ namespace FutureDark.Rules;
 
 public enum PieceKind { Runner, Marksman, Breacher, Sapper, Medic, Sentinel, Trooper, Drone, Operator, Bruiser, Fixer }
 public enum MoveRule { Step, Diagonal, King, Knight }
-public enum AttackPattern { Cross, Adjacent, Column, Row, Forward }
+public enum AttackPattern { Cross, Adjacent, Column, Row, Forward, Burst, Diagonals }
 public enum Aura { None, Heal, Guard, Corrode, Supply }
 
 public enum EffectKind
@@ -16,9 +16,11 @@ public enum EffectKind
     Flare, HoldLine, Crash, Favour, FireRelay, ShieldRelay
 }
 
-public enum EnemyActionKind { Attack, Reinforce, Lockdown, Rest, Mark, Command, Summon, Hazard, Push, Repair }
+public enum EnemyActionKind { Attack, Reinforce, Lockdown, Rest, Mark, Command, Summon, Hazard, Push, Repair, Scramble, Pilfer }
 public enum EnemyRole { Standard, Spotter, Sniper, Shield, Controller, Commander, Reinforcer, Pusher, Support }
-public enum EnemyMove { Hold, Step, Knight, Diagonal }
+public enum EnemyMove { Hold, Step, Knight, Diagonal, Tunnel }
+/// <summary>How the presentation draws an enemy. Purely cosmetic; Standard falls back to the role.</summary>
+public enum EnemyLook { Standard, Thug, Scout, Marksman, Brute, Bomber, Scavenger, Lurker, Shield, Officer, Loader, Rig, Runner, Turret, Jammer, Tech, Drone, Walker, Boss }
 
 /// <summary>{p} in <paramref name="Text"/> is replaced by Power (+ UpgradePower when upgraded).</summary>
 public sealed record CardDef(string Id, string Name, CardKind Kind, int Cost, TargetKind Target, EffectKind Effect,
@@ -51,16 +53,21 @@ public sealed record PieceDef(string Name, int Hp, int Damage, MoveRule Move, At
         AttackPattern.Adjacent => "All 8 adjacent cells",
         AttackPattern.Forward => $"{Range} cells forward (toward row 1)",
         AttackPattern.Column => "Its whole column",
+        AttackPattern.Burst => "Every cell within 2",
+        AttackPattern.Diagonals => $"{Range} cells along each diagonal",
         _ => "Its whole row"
     };
+
+    /// <summary>What the piece does on its own in the action phase, after the discard.</summary>
+    public string ActionName => Aura switch { Aura.Heal => "TREAT", Aura.Guard => "SHIELD", Aura.Corrode => "DISRUPT", _ => "ATTACK" };
 
     public string TraitText => string.Join(" ", new[]
     {
         Aura switch
         {
-            Aura.Heal => "Heals adjacent troops 1 HP at round start.",
-            Aura.Guard => "Adjacent troops gain 2 block at round start.",
-            Aura.Corrode => "Enemies within 2 cells gain 1 corrosion at round start.",
+            Aura.Heal => "Default action TREAT: heals adjacent troops 1 HP, then attacks.",
+            Aura.Guard => "Default action SHIELD: adjacent troops gain 2 block, then attacks.",
+            Aura.Corrode => "Default action DISRUPT: enemies within 2 cells gain 1 corrosion, then attacks.",
             Aura.Supply => "+1 supply use each round while deployed.",
             _ => ""
         },
@@ -70,7 +77,12 @@ public sealed record PieceDef(string Name, int Hp, int Damage, MoveRule Move, At
 
 public sealed record EnemyStep(EnemyActionKind Kind, int Power, AttackPattern Pattern, string Name);
 public sealed record EnemyDef(string Id, string Name, int Hp, EnemyStep[] Routine,
-    EnemyRole Role = EnemyRole.Standard, EnemyMove Movement = EnemyMove.Hold);
+    EnemyRole Role = EnemyRole.Standard, EnemyMove Movement = EnemyMove.Hold)
+{
+    public EnemyLook Look { get; init; }
+    /// <summary>What a Summon step calls in. Null means the standard response drone.</summary>
+    public EnemyDef? Spawns { get; init; }
+}
 public sealed record Spawn(EnemyDef Definition, Cell Cell);
 
 public sealed record SupplyDef(string Id, string Name, string Description, TargetKind Target, EffectKind Effect, int Power,
@@ -118,6 +130,8 @@ public static class Patterns
             AttackPattern.Column => dx == 0,
             AttackPattern.Row => dy == 0,
             AttackPattern.Forward => dx == 0 && to.Y < from.Y && dy <= range,
+            AttackPattern.Burst => Math.Max(dx, dy) <= 2,
+            AttackPattern.Diagonals => dx == dy && dx <= range,
             _ => false
         };
     }

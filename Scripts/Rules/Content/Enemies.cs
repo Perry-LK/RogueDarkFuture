@@ -87,44 +87,35 @@ public static partial class Content
 /// <summary>Chooses and scales the enemy squad for a site. Pure and deterministic for a given random source.</summary>
 public static class Encounters
 {
-    public static EnemyDef[] Squad(int act, Site site, Random random, int alertTier, IReadOnlySet<string> flags)
+    /// <summary>The squad for a site in a zone. Central Command fields the leader's own nemesis.</summary>
+    public static EnemyDef[] Squad(ZoneDef zone, int act, Site site, Random random, int alertTier, IReadOnlySet<string> flags,
+        FactionId faction = FactionId.Resistance)
     {
         bool finale = act == RunState.FinaleAct, boss = site.Kind == SiteKind.Headquarters, elite = site.Kind == SiteKind.RedZone;
         EnemyDef[] squad;
-        if (finale) squad = [Content.Architect, Content.Commander, Content.Sniper, Content.Spotter];
-        else if (boss) squad = act switch
+        if (finale)
         {
-            1 => [Content.Warden, Content.Enforcer, Content.Spotter],
-            2 => [Content.Controller with { Id = "furnace", Hp = 48 }, Content.Pusher, Content.Enforcer],
-            3 => [Content.Commander with { Id = "listener", Hp = 52 }, Content.Spotter, Content.Sniper],
-            4 => [Content.Reinforcer with { Id = "prefect", Hp = 54 }, Content.Commander, Content.Engineer],
-            _ => [Content.Warden with { Id = "marshal", Hp = 60 }, Content.Commander, Content.Sniper]
-        };
-        else if (elite)
-        {
-            EnemyDef[][] elites = act == 1 ? [[Content.Commander, Content.Enforcer, Content.Patrol]] :
-                [[Content.Controller, Content.Pusher, Content.Reinforcer], [Content.Commander, Content.Sniper, Content.Engineer]];
-            squad = elites[random.Next(elites.Length)];
+            var (master, guard) = Zones.Nemesis(faction);
+            squad = [master, .. guard];
         }
-        else if (act == 1 && site.Column == 0) squad = [Content.Patrol, Content.Spotter];
-        else
-        {
-            EnemyDef[][] choices = act == 1
-                ? [[Content.Spotter, Content.Sniper], [Content.Enforcer, Content.Patrol], [Content.Controller, Content.Pusher]]
-                : [[Content.Spotter, Content.Sniper, Content.Enforcer], [Content.Commander, Content.Patrol, Content.Sniper],
-                   [Content.Controller, Content.Pusher, Content.Patrol], [Content.Reinforcer, Content.Enforcer, Content.Patrol],
-                   [Content.Engineer, Content.Enforcer, Content.Spotter]];
-            squad = choices[random.Next(choices.Length)];
-        }
-        if (!finale && act >= 4 && (boss || elite || site.Column >= 3)) squad = [.. squad, Content.Patrol];
-        if (!finale && alertTier >= 2) squad = [.. squad, Content.Patrol];
+        else if (boss) squad = [zone.Boss, .. zone.Escort];
+        else if (elite) squad = zone.Elites[random.Next(zone.Elites.Length)];
+        else if (act == 1 && site.Column == 0) squad = zone.Opening;
+        else squad = zone.Squads[random.Next(zone.Squads.Length)];
+        if (!finale && act >= 4 && (boss || elite || site.Column >= 3)) squad = [.. squad, zone.Grunt];
+        if (!finale && alertTier >= 2) squad = [.. squad, zone.Grunt];
+        return Scale(squad, act, site, alertTier, flags, boss, elite, finale);
+    }
+
+    private static EnemyDef[] Scale(EnemyDef[] squad, int act, Site site, int alertTier, IReadOnlySet<string> flags, bool boss, bool elite, bool finale)
+    {
         int rank = Math.Min(act, RunState.MainActCount) - 1;
         return squad.Select((definition, i) =>
         {
             bool lead = boss && i == 0;
             return definition with
             {
-                Name = lead ? site.Name : definition.Name,
+                Name = lead && !finale ? site.Name : definition.Name,
                 Hp = definition.Hp + rank * (lead ? 5 : 2) + Math.Min(alertTier, 2) * 2 + (lead && alertTier >= 3 ? 8 : 0) +
                     (flags.Contains("pursuit") && elite ? 3 : 0) - (flags.Contains("sabotage") && lead ? 10 : 0),
                 Routine = definition.Routine.Select(step => step.Kind is EnemyActionKind.Attack or EnemyActionKind.Push

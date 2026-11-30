@@ -50,6 +50,8 @@ public sealed class RunState
     public int Seed { get; }
     public int Act { get; private set; } = 1;
     public string ActName => ActTitle(Act);
+    /// <summary>What kind of place the current district is in this run.</summary>
+    public ZoneDef Zone => Zones.For(Seed, Act);
     public StatSheet Stats { get; private set; }
     public District District { get; private set; }
     public int Alert { get; private set; }
@@ -164,8 +166,8 @@ public sealed class RunState
     private void BeginFight(Site site)
     {
         var random = new Random(SiteSeed(site));
-        var squad = Encounters.Squad(Act, site, random, AlertTier, _storyFlags);
-        var board = Board.Generate(SiteSeed(site), Act, site.Column);
+        var squad = Encounters.Squad(Zone, Act, site, random, AlertTier, _storyFlags, Faction.Id);
+        var board = Board.Generate(SiteSeed(site), Zone, site.Column);
         var positions = new List<Cell>();
         Cell anchor = new(board.Width / 2, 1);
         foreach (var _ in squad)

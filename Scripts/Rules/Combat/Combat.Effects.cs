@@ -45,7 +45,7 @@ public sealed partial class Combat
         },
         [EffectKind.Push] = (c, a) => c.Displace(a, -1),
         [EffectKind.Pull] = (c, a) => c.Displace(a, 1),
-        [EffectKind.Volley] = (c, a) => c.TroopAttack(a.Ally, a.Power),
+        [EffectKind.Volley] = (c, a) => a.Ally.Orders.Add(a.Power),
         [EffectKind.Execute] = (c, a) =>
         {
             bool execute = a.Foe.Hp <= 10;
@@ -89,11 +89,7 @@ public sealed partial class Combat
             bool supported = c._troops.Any(t => t.Cell.Distance(a.Foe.Cell) <= 2);
             c.CardHit(a, a.Foe, a.Power + (supported ? 5 : 0), supported ? "FIRE SUPPORT" : null);
         },
-        [EffectKind.HitRun] = (c, a) =>
-        {
-            c.TroopAttack(a.Ally, a.Power);
-            if (c._troops.Contains(a.Ally)) a.Ally.MovesLeft++;
-        },
+        [EffectKind.HitRun] = (c, a) => { a.Ally.Orders.Add(a.Power); a.Ally.MovesLeft++; },
         [EffectKind.ShieldWall] = (c, a) => { foreach (var ally in c._troops) ally.Block += a.Power; },
         [EffectKind.Suppress] = (c, a) => { a.Foe.Suppressed += a.Power; c.CardHit(a, a.Foe, 3); },
         [EffectKind.Recall] = (c, a) =>
@@ -113,7 +109,7 @@ public sealed partial class Combat
                 c.CardHit(a, victim, a.Power);
             }
         },
-        [EffectKind.Barrage] = (c, a) => { foreach (var ally in c._troops.ToArray()) c.TroopAttack(ally, a.Power); },
+        [EffectKind.Barrage] = (c, a) => { foreach (var ally in c._troops) ally.Orders.Add(a.Power); },
         [EffectKind.Overclock] = (c, a) => { a.Ally.OverclockBonus += a.Power; a.Ally.Hp = Math.Max(1, a.Ally.Hp - 2); },
         [EffectKind.Spread] = (c, a) =>
         {
@@ -209,10 +205,14 @@ public sealed partial class Combat
         if (enemy.Bounty > 0) { Bounty += enemy.Bounty; AddLog($"Contract paid: {enemy.Bounty} funds."); }
     }
 
+    /// <summary>Pieces act on their own, so they never shoot a fuel cell whose blast would catch their own side.</summary>
+    public bool HoldsFire(Cell cover) => Board.Volatile.ContainsKey(cover) &&
+        (Board.InBlast(cover, CommanderCell) || _troops.Any(t => Board.InBlast(cover, t.Cell)));
+
     private void TroopAttack(Troop troop, int bonus = 0)
     {
         var cells = AttackCells(troop.Kind, troop.Cell);
-        foreach (var cover in Board.Cover.Keys.Where(cells.Contains).ToArray())
+        foreach (var cover in Board.Cover.Keys.Where(cells.Contains).Where(c => !HoldsFire(c)).ToArray())
             HitCover(cover, troop.Damage + StrikeBonus + bonus + RelayPower(TileKind.FireRelay) + HeightBonus(troop.Cell, cover, troop.Piece.Ranged), troop.Cell);
         if (!_troops.Contains(troop)) return;
         foreach (var enemy in _enemies.Where(e => cells.Contains(e.Cell)).ToArray())

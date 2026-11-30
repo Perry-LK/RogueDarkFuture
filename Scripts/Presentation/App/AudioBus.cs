@@ -78,7 +78,7 @@ public sealed class Settings
 /// </summary>
 public partial class AudioBus : Node
 {
-    private AudioStreamPlayer _combo = null!, _ambient = null!, _click = null!;
+    private AudioStreamPlayer _combo = null!, _ambient = null!, _click = null!, _card = null!;
     private AudioStreamPlayer _shot = null!, _hit = null!, _blast = null!, _break = null!, _deploy = null!, _pickup = null!, _step = null!, _down = null!;
     private Settings _settings = null!;
     private bool _focused = true;
@@ -94,6 +94,8 @@ public partial class AudioBus : Node
         double low = 0;
         // Filtered noise: a lower pass value gives a duller, heavier sound.
         double Rumble(double pass) => low += (Hiss() - low) * pass;
+        // A card leaving or reaching a pile: a short paper swish.
+        _card = Player(Tone(.11, t => Rumble(.5) * Math.Sin(Math.PI * t / .11) * Math.Exp(-t * 16) * .55));
         _shot = Player(Tone(.09, t => Hiss() * Math.Exp(-t * 60) * .42 + Math.Sin(Math.Tau * (900 - 4200 * t) * t) * Math.Exp(-t * 48) * .25));
         _hit = Player(Tone(.09, t => Math.Sin(Math.Tau * 140 * t) * Math.Exp(-t * 42) * .5 + Hiss() * Math.Exp(-t * 90) * .18));
         _break = Player(Tone(.24, t => Rumble(.35) * Math.Exp(-t * 17) * .9 + Math.Sin(Math.Tau * 95 * t) * Math.Exp(-t * 26) * .25));
@@ -146,6 +148,7 @@ public partial class AudioBus : Node
             player.VolumeDb = Db(master * _settings.Effects * .32f);
         _ambient.VolumeDb = Db(master * _settings.Ambient * .35f);
         _click.VolumeDb = Db(master * _settings.Interface * .3f);
+        _card.VolumeDb = Db(master * _settings.Interface * .34f);
         if (master * _settings.Ambient > 0) { if (!_ambient.Playing) _ambient.Play(); }
         else _ambient.Stop();
     }
@@ -160,5 +163,6 @@ public partial class AudioBus : Node
     public void Step() { if (!Silent) _step.Play(); }
     public void Down() { if (!Silent) _down.Play(); }
     public void Click() { if (!Silent) _click.Play(); }
+    public void Card() { if (!Silent) _card.Play(); }
     public bool AmbientPlaying => _ambient.Playing;
 }

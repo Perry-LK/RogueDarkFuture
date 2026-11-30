@@ -8,6 +8,8 @@ public static class RunBar
     public static Control Build(Game game, string context)
     {
         var run = game.Run!;
+        // Inside a district the bar also says what kind of place it is in this run.
+        if (run.Screen is not (Rules.RunScreen.City or Rules.RunScreen.Doctrine or Rules.RunScreen.Complete or Rules.RunScreen.Defeat)) context = $"{run.Zone.Name} / {context}";
         var row = Ui.HBox(22,
             Ui.Icon(Emblems.Of(run.Faction.Id), 44, Palette.Faction(run.Faction.Id).Lightened(.25f)),
             Ui.VBox(0, Ui.Label(run.ActName, UiTheme.Sub), Ui.Label($"{run.Leader.Name} / {context}".ToUpperInvariant(), UiTheme.Tag)),

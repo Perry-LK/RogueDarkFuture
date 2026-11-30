@@ -11,7 +11,7 @@ Two layers. The rules never reference Godot; the presentation never decides a ru
 | Folder | Contents |
 |---|---|
 | `Core` | `Cell`, enums, `CommandResult`; `Stat` / `StatMod` / `StatSheet`; atomic JSON writes |
-| `Content` | Records for cards, pieces, enemies, supplies, doctrines, leaders, factions; the shared pool; enemies and squad composition; data-driven events; `Catalog.cs` (registry, lookups, `Content.Validate()` lint) |
+| `Content` | Records for cards, pieces, enemies, supplies, doctrines, leaders, factions; the shared pool; enemy archetypes and squad scaling; `Zones.cs` (the eleven zone types: layout, rosters, bosses, nemeses); data-driven events; `Catalog.cs` (registry, lookups, `Content.Validate()` lint) |
 | `Content/Factions` | One file per faction: leader, starter deck, cards, doctrines |
 | `Combat` | `Combat` (zones, phases), `Combat.Effects` (one handler per `EffectKind`), `Combat.Enemies` (committed plans and resolution), `Combat.Terrain`, `Board`, units |
 | `Run` | `RunState` (the campaign state machine), `District` (operations board), `RunSaveStore` (version-3 snapshots) |
@@ -21,7 +21,8 @@ Design rules that keep it easy to change:
 
 - **Content is data.** A card is a `CardDef`: `{p}` in its text is replaced by `Power` (+`UpgradePower`). Troop card text is generated from its `PieceDef` (move rule, attack pattern, range, aura). Nothing in the rules checks for a specific card id.
 - **Modifiers are stats.** Leader passives and doctrines are lists of `StatMod`. Rules read the summed `StatSheet` (`_stats[Stat.TroopAttack]`), never "does the run own X".
-- **Command turn.** `Combat.Play`, movement, `Attack`, commander orders and supplies share `Phase.Command`. `EndTurn` closes orders without auto-firing. `CommanderCell` is occupied and uses organisation HP and block directly.
+- **One-stage turn.** `Combat.Play`, movement, the commander's relocation, the ability and supplies share `Phase.Command`. `EndTurn` moves to `Phase.Discard`; `ConfirmDiscard` discards and runs the action phase (`ResolvePieces`: each troop's support effect, pattern attack, then the extra attacks in `Troop.Orders`) and leaves `Phase.Enemy`; `EnemyTurn` resolves the enemy and starts the next round. There is no player-triggered attack command. `CommanderCell` is occupied and uses organisation HP and block directly.
+- **Zones are data.** A `ZoneDef` carries its `Layout`, terrain counts, squads, elites, boss and escort. `Board.Generate(seed, zone, depth)` and `Encounters.Squad(zone, ...)` read it; `RunState.Zone` is `Zones.For(Seed, Act)`, so nothing about a zone is saved.
 - **Effect pipeline.** Single-target and untargeted effects dispatch through `Combat.Resolve` and `Handlers`. Deployment validates both a reserve recruit ID and a landing tile before spending AP. The troop keeps its recruit card for stats and its independent `OrderId` for encounter-zone accounting and recall. Troop dossiers in run snapshots remain unchanged.
 - **Board powers.** Fire and shield relays are encounter-local tile effects without a duration; their team bonuses come from the live tiles. Enemy entry or a resolved firing footprint can remove them.
 - **Commands return results.** Every state change is a method returning `CommandResult`; a rejected command changes nothing.
@@ -36,13 +37,14 @@ Design rules that keep it easy to change:
 | `Ui` | `Palette` and `Brush` (drawing helpers), `UiTheme` (the single Godot Theme), `Ui` (widget factories), `Screen` / `Overlay` bases, `RunBar`, `CardView` + `CardPainter`, `Emblems` |
 | `Screens` | Title, leader select, city, district, event, vendor, reward, doctrine, end; the custom-drawn city and district maps |
 | `Overlays` | Pause, options, run slots, collection, guide, deck, run sheet, log, card picker, confirm dialog |
-| `Combat` | `CombatScreen` (selection, input, animation timing), `BoardView` (layout, picking, the frame), `BoardArt` (vector sprites for pieces and props), `BoardFx` (particles, tracers, shockwaves, shake), `HandView`, `InspectorView` |
+| `Combat` | `CombatScreen` (top bar, selection, input, the turn's timing), `BoardView` (layout, picking, the frame, reserves), `ZoneTheme` (how each zone is dressed), `BoardArt` (vector sprites for pieces, enemy looks, structures and props), `BoardFx` (particles, tracers, shockwaves, shake), `HandView` (the card row and every card animation), `InspectorView` (the floating dossier) |
 | `Smoke` | `SmokeRunner`: native scenarios with injected input |
 
 How it fits together:
 
 - **Hybrid UI.** Menus, HUD strips and overlays are ordinary Godot `Control` nodes built in code from `Ui` factories and styled by one Theme, so they get layout, focus navigation, tooltips and scrolling for free. The board, hand, inspector, cards and maps are custom-drawn controls because they animate per element.
-- **Screens are rebuilt, not mutated.** A `Screen` implements `Build()` from current state. After any command the game calls `Refresh()`, which rebuilds and restores keyboard focus by control name. `CombatScreen` overrides `Refresh()` to rebuild only its HUD so its views keep their animation state.
+- **Screens are rebuilt, not mutated.** A `Screen` implements `Build()` from current state. After any command the game calls `Refresh()`, which rebuilds and restores keyboard focus by control name. `CombatScreen` overrides `Refresh()` and rebuilds nothing: its top-bar gauges are closures that re-read the fight, and its views keep their animation state.
+- **The turn's timing lives in `CombatScreen`.** Every command goes through `Execute`, which animates what changed and sets a lock. `Locked` is true while the lock runs or the rules are waiting in `Phase.Enemy`; when the lock ends in that phase `_Process` calls `EnemyTurn` itself. `HandView` reads `LockLeft` so cards are dealt after the board has finished.
 - **One way to change state.** A screen calls `Game.Do(run.SomeCommand())`. `Do` reports a rejection as a toast; on success `Sync()` checkpoints, settles a finished run, and shows the screen matching `run.Screen`.
 - **Scaling.** The project uses `canvas_items` stretch with `expand` aspect on a 1440x900 base; containers absorb extra width. Interface scale is the window's content scale factor; text size rebuilds the Theme.
 - **Conventions.** One Godot-derived class per file, named like the file. Godot classes take no constructor arguments; use a static `Create(...)`. Name every interactive control: focus restoration and smoke scenarios find controls by name.
@@ -59,7 +61,9 @@ How it fits together:
 
 **Add a faction.** Add a `FactionId`, a file under `Content/Factions` returning a `FactionDef`, register it in the `Content` static constructor, and add an emblem. The leader select, collection, rewards, vendors, saves and tests pick it up from the registry.
 
-**Add an enemy.** Add an `EnemyDef` in `Content/Enemies.cs` and place it in `Encounters.Squad`. A new action needs an `EnemyActionKind`, a case in `ResolveEnemies`, a label in `GetIntent`, and an intent emblem in `BoardView.DrawIntent`.
+**Add an enemy.** Add an `EnemyDef` in the zone's method in `Content/Zones.cs` (use `Like(archetype, ...)` to theme a shared archetype, or a new `EnemyDef` for a signature unit) and put it in that zone's squads. Give it an `EnemyLook`; a new look is a case in `BoardArt.Unit`. A new action needs an `EnemyActionKind`, a case in `ResolveEnemies`, a label in `GetIntent`, an intent emblem in `BoardView.DrawIntent` and a line in `InspectorView.Role`.
+
+**Add a zone.** Add a `ZoneId` and a method in `Zones.cs` returning a `ZoneDef`, list it in `Zones.All` under its tier, add a `Layout` case in `Board.Rise` if it needs new ground, and add its entry to `ZoneTheme.Themes` (a new street, structure, cover or skyline style is one case each in `BoardView.DrawSurface`, `BoardArt.Structure`, `BoardArt.Cover` and `BoardView.DrawBackdrop`). `Tests/ZoneChecks.cs` and the `zone-NAME` / `boss-NAME` smoke scenarios cover it without changes.
 
 **Add an event.** Add an `EventDef` to `Events.All` and its id to `Events.Pool`. Outcomes are data (`EventOutcome`); a new kind of outcome is a new field applied in `RunState.ResolveEvent`.
 
@@ -71,7 +75,7 @@ How it fits together:
 
 **Add combat feedback.** The rules report what happened as `Impact` records with an `ImpactKind`. `CombatScreen.Execute` wraps every command: it snapshots the pieces, runs the command, then staggers the impacts and hands them to `BoardView.PlayImpacts`, which schedules a shot and a landing for each on the `BoardFx` clock. A new kind of feedback is a new `ImpactKind`, one line where the rule adds the impact, and a case in `BoardView.Land`. Sounds are synthesized in `AudioBus.Start`.
 
-**Add a smoke scenario.** Add a case to `SmokeRunner.Script()` using `Press(name)`, `ClickCell`, `ClickCard`, `Tap(key)` and `Check(condition, message)`; build fixtures with `Fresh`, `At` and `WithDeck`.
+**Add a smoke scenario.** Add a case to `SmokeRunner.Script()` using `Press(name)`, `ClickCell`, `ClickCard`, `ClickRecruit`, `ClickRow` (ability, supplies, piles), `EndTurn`, `Tap(key)` and `Check(condition, message)`; build fixtures with `Fresh`, `At` and `WithDeck`. Steps wait while the combat screen is locked unless they ask not to.
 
 ## Previous single-view implementation (historical)
 

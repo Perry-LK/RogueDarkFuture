@@ -150,12 +150,16 @@ internal static class CoreChecks
         Ok(battle.Play(Id(battle, "network")));
         Check(!battle.Move(marksman, new Cell(0, 0)).Ok, "Illegal move must reject.");
         Equal(new Cell(2, 3), battle.Troops[0].Cell);
-        Ok(battle.Attack(marksman));
-        Check(!battle.Attack(marksman).Ok, "One basic attack per turn.");
+        Equal(100, battle.Enemies[0].Hp, "Nothing fires during the command stage.");
         Ok(battle.EndTurn());
-        int hp = battle.Enemies[0].Hp;
-        Check(!battle.EndTurn().Ok, "Repeated resolution must reject.");
-        Equal(hp, battle.Enemies[0].Hp);
+        Check(!battle.Move(marksman, new Cell(2, 2)).Ok && !battle.Play(battle.Hand[0]).Ok && !battle.EnemyTurn().Ok,
+            "Orders close with the turn, and the enemy waits for the discard.");
+        Ok(battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray()));
+        Check(battle.Phase == Phase.Enemy && battle.Enemies[0].Hp == 96, "After the discard the Marksman makes its default attack.");
+        Check(!battle.EndTurn().Ok && !battle.ConfirmDiscard([]).Ok, "The action phase resolves once.");
+        Equal(96, battle.Enemies[0].Hp);
+        Ok(battle.EnemyTurn());
+        Check(battle.Phase == Phase.Command && battle.Round == 2 && !battle.EnemyTurn().Ok, "The enemy stage runs once and hands the turn back.");
         battle.AssertConservation();
     }
 

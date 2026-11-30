@@ -12,7 +12,9 @@ public sealed class Troop
     public int Block { get; internal set; }
     public int MovesLeft { get; internal set; }
     public int MovesMade { get; internal set; }
-    public bool CanAttack { get; internal set; } = true;
+    /// <summary>Extra attacks armed by cards this turn; each entry is that attack's bonus damage. Spent in the action phase.</summary>
+    internal List<int> Orders { get; } = [];
+    public int ExtraAttacks => Orders.Count;
     public int OrderId { get; }
     public bool Marched { get; internal set; }
     public int AttackBonus { get; internal set; }

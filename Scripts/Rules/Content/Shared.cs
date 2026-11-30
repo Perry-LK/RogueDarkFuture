@@ -11,7 +11,7 @@ public static partial class Content
     private static CardDef[] SharedCards() =>
     [
         new("fire-relay", "Fire Control Relay", CardKind.Board, 1, TargetKind.EmptyCell, EffectKind.FireRelay,
-            "Install +{p} team attack on a free tile. Your commander and troops gain the bonus while the relay stands.", "Protect the relay: enemy fire or entry disrupts it.", 1, 1, Exhaust: true),
+            "Install +{p} team attack on a free tile. Every troop gains the bonus while the relay stands.", "Protect the relay: enemy fire or entry disrupts it.", 1, 1, Exhaust: true),
         new("shield-relay", "Aegis Relay", CardKind.Board, 1, TargetKind.EmptyCell, EffectKind.ShieldRelay,
             "Install a relay to reduce enemy hits by {p}. Protects troops and commander until enemy fire or entry disrupts it.", "A sheltered position keeps the whole team protected.", 1, 1, Exhaust: true),
         new("network", "Emergency Network", CardKind.Block, 1, TargetKind.None, EffectKind.Network,
