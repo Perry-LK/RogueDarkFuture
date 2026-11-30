@@ -2,7 +2,7 @@ namespace FutureDark.Rules;
 
 /// <summary>
 /// One encounter: card zones, phases, the board and both squads.
-/// Phases: Cards -> Movement -> (automatic attacks) -> Discard -> enemy resolution -> next round.
+/// Command (interleaved cards, moves and attacks) -> discard -> enemy resolution -> next round.
 /// Partials: Effects (cards, supplies, leader ability), Enemies (plans and resolution), Terrain.
 /// </summary>
 public sealed partial class Combat
@@ -15,7 +15,9 @@ public sealed partial class Combat
     private readonly StatSheet _stats;
     private readonly Dictionary<int, Card> _cards;
     private readonly Dictionary<int, Zone> _zones;
-    private readonly List<int> _draw = [], _hand = [], _discard = [], _fallen = [];
+    private readonly List<int> _draw = [], _hand = [], _discard = [];
+    private readonly List<Card> _reserve;
+    private readonly List<Troop> _fallen = [];
     private readonly List<Troop> _troops = [];
     private readonly List<Enemy> _enemies = [];
     private readonly List<TileEffect> _tiles = [];
@@ -31,6 +33,12 @@ public sealed partial class Combat
     public int Ap { get; private set; }
     public int OrganisationHp { get; private set; }
     public int OrganisationBlock { get; private set; }
+    public Cell CommanderCell { get; private set; }
+    public bool CommanderMoveReady { get; private set; }
+    public bool CommanderAttackReady { get; private set; }
+    private bool _commanderRooted;
+    public IReadOnlyList<Card> Reserve => _reserve;
+    public IEnumerable<Card> Fallen => _fallen.Select(t => t.Card);
     public int IntelRounds { get; private set; }
     public int StrikeBonus { get; private set; }
     public int ComboHits { get; private set; }
@@ -55,7 +63,8 @@ public sealed partial class Combat
     public IReadOnlyList<Impact> Impacts => _impacts;
     public IReadOnlyDictionary<int, Zone> Zones => _zones;
     public int RequiredDiscards => Math.Min(2, _hand.Count);
-    public int RawThreat => _enemies.Where(e => IsAttack(e.Step.Kind) && e.Jammed == 0).Sum(PlannedEnemyPower);
+    public int RawThreat => _enemies.Where(e => IsAttack(e.Step.Kind) && e.Jammed == 0 && ForecastCells(e).Contains(CommanderCell))
+        .Sum(e => IncomingPower(e, PlannedEnemyPower(e), ForecastPosition(e), CommanderCell));
     public bool Danger => RawThreat > 0 && RawThreat * 4 >= OrganisationHp;
 
     public Combat(IEnumerable<Card> deck, int hp, Board board, IEnumerable<Spawn> spawns, int seed, Loadout? loadout = null)
@@ -69,16 +78,26 @@ public sealed partial class Combat
         if (_supplies.Count > SupplySlots || _supplies.Any(id => !Content.HasSupply(id)))
             throw new ArgumentException("Invalid supply inventory.", nameof(loadout));
         _cards = deck.ToDictionary(c => c.Id);
+        _reserve = _cards.Values.Where(c => c.Definition.Piece.HasValue).ToList();
+        foreach (var recruit in _reserve)
+            _cards[recruit.Id] = new Card(recruit.Id, recruit.Upgraded ? Content.ForwardOrder : Content.DeployOrder);
         if (_cards.Count == 0) throw new ArgumentException("A combat deck cannot be empty.", nameof(deck));
         _zones = _cards.Keys.ToDictionary(id => id, _ => Zone.Draw);
         Board = board;
+        CommanderCell = new Cell(board.Width / 2, board.Height - 1);
+        if (!board.Accessible(CommanderCell)) throw new ArgumentException("Commander starting tile is blocked.", nameof(board));
         OrganisationHp = hp;
         _draw.AddRange(_cards.Keys);
         Shuffle(_draw);
+        if (_reserve.Count > 0)
+        {
+            int order = _draw.FindLastIndex(id => GetCard(id).Definition.Effect == EffectKind.Deploy);
+            (_draw[order], _draw[^1]) = (_draw[^1], _draw[order]);
+        }
         int enemyId = 1;
         foreach (var spawn in spawns)
         {
-            if (!board.Accessible(spawn.Cell) || _enemies.Any(e => e.Cell == spawn.Cell))
+            if (!board.Accessible(spawn.Cell) || IsOccupied(spawn.Cell))
                 throw new ArgumentException("Enemy spawn must be on an unoccupied accessible cell.", nameof(spawns));
             _enemies.Add(new Enemy(enemyId++, spawn));
         }
@@ -116,8 +135,12 @@ public sealed partial class Combat
         if (first) IntelRounds = Math.Max(IntelRounds, _stats[Stat.OpeningIntel]);
         else AbilityCooldown = Math.Max(0, AbilityCooldown - 1);
         StrikeBonus = 0;
+        CommanderMoveReady = !_commanderRooted;
+        _commanderRooted = false;
+        CommanderAttackReady = true;
         foreach (var troop in _troops)
         {
+            troop.CanAttack = true;
             troop.MovesLeft = troop.RootedRounds > 0 ? 0 : troop.Piece.Moves;
             troop.RootedRounds = Math.Max(0, troop.RootedRounds - 1);
             troop.MovesMade = 0;
@@ -131,7 +154,7 @@ public sealed partial class Combat
         foreach (var enemy in _enemies.Where(e => e.Cell.Distance(source.Cell) <= 2))
             enemy.Corrosion++;
         DrawCards(Math.Max(1, BaseDraw + _stats[Stat.DrawPerRound] + (first ? _stats[Stat.FirstRoundDraw] : 0)));
-        Phase = Phase.Cards;
+        Phase = Phase.Command;
         PlanEnemies();
         AddLog($"Round {Round:00} / {Ap} AP. Enemy plans committed.");
     }
@@ -166,7 +189,7 @@ public sealed partial class Combat
 
     public bool IsDenied(Cell cell) => Board.Terrain.Contains(cell) || Board.Walls.Contains(cell) || Board.Cover.ContainsKey(cell) ||
         _tiles.Any(t => t.Cell == cell && t.Kind is TileKind.Barricade or TileKind.Lockdown);
-    public bool IsOccupied(Cell cell) => _troops.Any(t => t.Cell == cell) || _enemies.Any(e => e.Cell == cell);
+    public bool IsOccupied(Cell cell) => cell == CommanderCell || _troops.Any(t => t.Cell == cell) || _enemies.Any(e => e.Cell == cell);
     public bool CanEnter(Cell cell) => Board.Cells.Contains(cell) && !IsDenied(cell) && !IsOccupied(cell);
 
     /// <summary>Legal targets for any effect; cards, supplies and the leader ability all use this.</summary>
@@ -174,6 +197,8 @@ public sealed partial class Combat
     {
         if (effect == EffectKind.Pulse) return _enemies.Select(e => e.Cell).Concat(Board.Cover.Keys).ToHashSet();
         if (effect == EffectKind.Repair) return _troops.Where(t => t.Hp < t.MaxHp).Select(t => t.Cell).ToHashSet();
+        if (effect is EffectKind.FireRelay or EffectKind.ShieldRelay)
+            return Board.Cells.Where(c => CanEnter(c) && !_tiles.Any(t => t.Cell == c && t.IsRelay)).ToHashSet();
         return target switch
         {
             TargetKind.Deployment => Board.Deployment.Where(CanEnter).ToHashSet(),
@@ -186,50 +211,62 @@ public sealed partial class Combat
         };
     }
 
-    public HashSet<Cell> CardTargets(int id) => Targets(GetCard(id).Definition.Target, GetCard(id).Definition.Effect);
-
-    public CommandResult Play(int id, Cell? target = null)
+    public HashSet<Cell> CardTargets(int id)
     {
-        if (Phase != Phase.Cards) return CommandResult.Reject("Cards can only be played during the card phase.");
+        var def = GetCard(id).Definition;
+        if (def == Content.ForwardOrder)
+            return Board.Cells.Where(c => (Board.Deployment.Contains(c) || c.Y == Board.Height - 3) && CanEnter(c)).ToHashSet();
+        return Targets(def.Target, def.Effect);
+    }
+
+    public CommandResult Play(int id, Cell? target = null, int? recruitId = null)
+    {
+        if (Phase != Phase.Command) return CommandResult.Reject("Cards can only be played on your turn.");
         if (!_hand.Contains(id)) return CommandResult.Reject("That card is not in your hand.");
         var card = GetCard(id);
         var def = card.Definition;
-        if (Ap < def.Cost) return CommandResult.Reject($"Need {def.Cost} AP. Only {Ap} AP remains.");
+        Card? recruit = null;
+        if (def.Effect == EffectKind.Deploy)
+        {
+            recruit = _reserve.FirstOrDefault(c => c.Id == recruitId);
+            if (recruit is null) return CommandResult.Reject("Choose an available recruit from the reserve strip.");
+        }
+        int cost = recruit?.Definition.Cost ?? def.Cost;
+        if (Ap < cost) return CommandResult.Reject($"Need {cost} AP. Only {Ap} AP remains.");
         if (Requirement(def.Effect) is { } unmet) return CommandResult.Reject(unmet);
-        if (def.Target != TargetKind.None && (!target.HasValue || !Targets(def.Target, def.Effect).Contains(target.Value)))
+        if (def.Target != TargetKind.None && (!target.HasValue || !CardTargets(id).Contains(target.Value)))
             return CommandResult.Reject("Choose a highlighted legal target. AP has not been spent.");
         _impacts.Clear();
-        Ap -= def.Cost;
+        Ap -= cost;
         _hand.Remove(id);
         _zones[id] = def.Effect == EffectKind.Deploy ? Zone.InPlay : def.Exhaust ? Zone.Exhausted : Zone.Discard;
         if (_zones[id] == Zone.Discard) _discard.Add(id);
-        Resolve(def.Effect, card.Power, target, card);
+        if (recruit is not null)
+        {
+            _reserve.Remove(recruit);
+            var troop = new Troop(recruit, target!.Value, _stats[Stat.TroopHp], _stats[Stat.TroopAttack], id);
+            _troops.Add(troop);
+            AddLog($"{recruit.Name} deployed at {troop.Cell}.");
+            TriggerFriendlyTile(troop);
+        }
+        else Resolve(def.Effect, card.Power, target);
         AddLog($"{card.Name}{(target.HasValue ? " / " + target.Value : "")}.");
         CheckVictory();
         return CommandResult.Success();
     }
 
-    public CommandResult BeginMovement()
-    {
-        if (Phase != Phase.Cards) return CommandResult.Reject("The card phase is already closed.");
-        Phase = Phase.Movement;
-        AddLog("ORDERS / Move each piece, or hold. Attacks resolve together.");
-        return CommandResult.Success();
-    }
-
     public HashSet<Cell> LegalMoves(Troop troop)
     {
-        if (Phase != Phase.Movement || troop.MovesLeft == 0 || !_troops.Contains(troop)) return [];
-        return Board.Cells.Where(cell => Patterns.Moves(troop.Piece.Move, troop.Cell, cell) && CanEnter(cell) &&
-            Board.CanTraverse(troop.Cell, cell, troop.Piece.Leap)).ToHashSet();
+        if (Phase != Phase.Command || troop.MovesLeft == 0 || !_troops.Contains(troop)) return [];
+        return Board.Cells.Where(cell => Board.CanMove(troop.Piece, troop.Cell, cell) && CanEnter(cell)).ToHashSet();
     }
 
     public CommandResult Move(int cardId, Cell cell)
     {
-        if (Phase != Phase.Movement) return CommandResult.Reject("Movement is only available during troop orders.");
+        if (Phase != Phase.Command) return CommandResult.Reject("Wait for your command turn.");
         var troop = _troops.SingleOrDefault(t => t.Card.Id == cardId);
         if (troop is null) return CommandResult.Reject("That troop is not deployed.");
-        if (!LegalMoves(troop).Contains(cell)) return CommandResult.Reject("Illegal movement. Choose a marked cell or Hold.");
+        if (!LegalMoves(troop).Contains(cell)) return CommandResult.Reject("No move available to that tile.");
         _impacts.Clear();
         troop.Cell = cell;
         troop.MovesLeft--;
@@ -239,14 +276,58 @@ public sealed partial class Combat
         return CommandResult.Success();
     }
 
-    public CommandResult Hold(int cardId)
+    public CommandResult Attack(int cardId)
     {
-        if (Phase != Phase.Movement) return CommandResult.Reject("Hold is only available during troop orders.");
         var troop = _troops.SingleOrDefault(t => t.Card.Id == cardId);
-        if (troop is null) return CommandResult.Reject("That troop is not deployed.");
-        troop.MovesLeft = 0;
+        if (Phase != Phase.Command || troop is not { CanAttack: true }) return CommandResult.Reject("No attack available.");
+        var cells = AttackCells(troop.Kind, troop.Cell);
+        if (!_enemies.Any(e => cells.Contains(e.Cell)) && !Board.Cover.Keys.Any(cells.Contains))
+            return CommandResult.Reject("No enemy or cover in this firing pattern.");
+        _impacts.Clear();
+        troop.CanAttack = false;
+        TroopAttack(troop);
+        CheckVictory();
         return CommandResult.Success();
     }
+
+    public HashSet<Cell> CommanderMoves() => Phase == Phase.Command && CommanderMoveReady
+        ? Board.Cells.Where(c => CommanderCell.Distance(c) == 1 && CanEnter(c) && Board.CanTraverse(CommanderCell, c)).ToHashSet() : [];
+
+    public CommandResult MoveCommander(Cell cell)
+    {
+        if (!CommanderMoves().Contains(cell)) return CommandResult.Reject("Choose a legal commander move.");
+        _impacts.Clear();
+        CommanderCell = cell;
+        CommanderMoveReady = false;
+        Collect(cell, friendly: true);
+        if (Board.Hazards.TryGetValue(cell, out int power)) HitCommander(power, cell);
+        if (Phase != Phase.Defeat && _tiles.FirstOrDefault(t => t.Kind == TileKind.EnemyHazard && t.Cell == cell) is { } hazard)
+        {
+            HitCommander(hazard.Power, cell);
+            _commanderRooted = true;
+        }
+        return CommandResult.Success();
+    }
+
+    public HashSet<Cell> CommanderTargets() => Phase == Phase.Command && CommanderAttackReady
+        ? _enemies.Select(e => e.Cell).Concat(Board.Cover.Keys).Where(c => Patterns.Covers(AttackPattern.Cross, 2, CommanderCell, c)
+            && Board.ClearFire(CommanderCell, c)).ToHashSet() : [];
+
+    public int CommanderShotPower(Cell target) => 3 + RelayPower(TileKind.FireRelay) + HeightBonus(CommanderCell, target);
+
+    public CommandResult CommanderAttack(Cell cell)
+    {
+        if (!CommanderTargets().Contains(cell)) return CommandResult.Reject("No commander shot available at that tile.");
+        _impacts.Clear();
+        CommanderAttackReady = false;
+        int power = CommanderShotPower(cell);
+        if (Board.Cover.ContainsKey(cell)) HitCover(cell, power, CommanderCell);
+        else HitEnemy(_enemies.Single(e => e.Cell == cell), power, CommanderCell);
+        CheckVictory();
+        return CommandResult.Success();
+    }
+
+    private int RelayPower(TileKind kind) => _tiles.Where(t => t.Kind == kind).Sum(t => t.Power);
 
     public HashSet<Cell> AttackCells(PieceKind kind, Cell from)
     {
@@ -257,7 +338,7 @@ public sealed partial class Combat
 
     public (int Damage, string[] Combos) PreviewAttack(Troop troop, Enemy enemy)
     {
-        int amount = troop.Damage + StrikeBonus + HeightBonus(troop.Cell, enemy.Cell, troop.Piece.Ranged);
+        int amount = troop.Damage + StrikeBonus + RelayPower(TileKind.FireRelay) + HeightBonus(troop.Cell, enemy.Cell, troop.Piece.Ranged);
         bool formed = _troops.Any(t => t != troop && t.Cell.Distance(troop.Cell) <= 1);
         amount += formed ? _stats[Stat.FormationAttack] : _stats[Stat.LoneAttack];
         amount += troop.MovesMade > 0 ? _stats[Stat.MovedAttack] : _stats[Stat.HeldAttack];
@@ -279,25 +360,12 @@ public sealed partial class Combat
         return (Math.Max(0, amount), combos.ToArray());
     }
 
-    public CommandResult ResolveTroops()
+    public CommandResult EndTurn()
     {
-        if (Phase != Phase.Movement) return CommandResult.Reject("Issue troop orders before resolving attacks.");
+        if (Phase != Phase.Command) return CommandResult.Reject("It is not your command turn.");
         _impacts.Clear();
-        foreach (var troop in _troops.ToArray())
-        {
-            troop.MovesLeft = 0;
-            TroopAttack(troop);
-        }
-        if (_enemies.Count == 0)
-        {
-            Phase = Phase.Victory;
-            AddLog("SECTOR SECURED / Organisation HP carries forward.");
-        }
-        else
-        {
-            Phase = Phase.Discard;
-            AddLog($"CLEANUP / Discard {RequiredDiscards}. Other cards stay in hand.");
-        }
+        Phase = Phase.Discard;
+        AddLog($"CLEANUP / Discard {RequiredDiscards}. Other cards stay in hand.");
         return CommandResult.Success();
     }
 
@@ -330,7 +398,7 @@ public sealed partial class Combat
         AddLog("Sector secured. Collect funds and choose a reward.");
     }
 
-    public bool IsObserved(Enemy enemy) => IntelRounds > 0 || _troops.Any(t => t.Cell.Distance(enemy.Cell) <= IntelRange);
+    public bool IsObserved(Enemy enemy) => IntelRounds > 0 || UplinkHeld || _troops.Any(t => t.Cell.Distance(enemy.Cell) <= IntelRange);
 
     public Intent GetIntent(Enemy enemy)
     {
@@ -351,7 +419,8 @@ public sealed partial class Combat
         };
         string detail = !observed ? "SIGNAL OBSCURED" : enemy.Step.Kind switch
         {
-            EnemyActionKind.Attack or EnemyActionKind.Push => $"{enemy.Step.Name} / {PlannedEnemyPower(enemy)} organisation damage",
+            EnemyActionKind.Attack or EnemyActionKind.Push => $"{enemy.Step.Name} / {PlannedEnemyPower(enemy)} attack / " +
+                (ForecastCells(enemy).Contains(CommanderCell) ? "commander in firing lane" : "commander clear"),
             EnemyActionKind.Reinforce => $"{enemy.Step.Name} / +{enemy.Step.Power} guard",
             EnemyActionKind.Repair => $"{enemy.Step.Name} / heal a nearby ally {enemy.Step.Power}",
             EnemyActionKind.Lockdown => $"{enemy.Step.Name} / deny marked tiles",
@@ -360,8 +429,7 @@ public sealed partial class Combat
         if (enemy.Jammed > 0) { label = "JAMMED"; detail = "Plan interrupted for this enemy phase."; }
         IReadOnlySet<Cell> cells = !observed || enemy.Jammed > 0 ? new HashSet<Cell>() :
             IsAttack(enemy.Step.Kind) || enemy.Step.Kind == EnemyActionKind.Lockdown
-                ? PatternCells(enemy.Step.Pattern, enemy.Plan.destination)
-                    .Intersect(PatternCells(enemy.Step.Pattern, ForecastPosition(enemy))).ToHashSet()
+                ? ForecastCells(enemy)
                 : new HashSet<Cell> { enemy.Plan.target };
         int? power = observed && enemy.Jammed == 0 ? IsAttack(enemy.Step.Kind) ? PlannedEnemyPower(enemy) :
             enemy.Step.Kind is EnemyActionKind.Reinforce or EnemyActionKind.Repair ? enemy.Step.Power : null : null;
@@ -374,11 +442,11 @@ public sealed partial class Combat
 
     public void AssertConservation()
     {
-        var occurrences = _draw.Concat(_hand).Concat(_discard).Concat(_troops.Select(t => t.Card.Id))
+        var occurrences = _draw.Concat(_hand).Concat(_discard).Concat(_troops.Select(t => t.OrderId))
             .Concat(_zones.Where(pair => pair.Value is Zone.Unavailable or Zone.Exhausted).Select(pair => pair.Key)).ToArray();
         if (occurrences.Length != _cards.Count || occurrences.Distinct().Count() != _cards.Count ||
             _draw.Any(id => _zones[id] != Zone.Draw) || _hand.Any(id => _zones[id] != Zone.Hand) ||
-            _discard.Any(id => _zones[id] != Zone.Discard) || _troops.Any(t => _zones[t.Card.Id] != Zone.InPlay))
+            _discard.Any(id => _zones[id] != Zone.Discard) || _troops.Any(t => _zones[t.OrderId] != Zone.InPlay))
             throw new InvalidOperationException("Card zones are inconsistent.");
     }
 }

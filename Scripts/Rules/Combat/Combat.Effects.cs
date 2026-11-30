@@ -3,7 +3,7 @@ namespace FutureDark.Rules;
 public sealed partial class Combat
 {
     /// <summary>Resolved context handed to an effect handler.</summary>
-    private readonly record struct Cast(int Power, Cell? Target, Card? Card, Enemy? Enemy, Troop? Troop, Cell Origin, bool Supply, bool Hotwired)
+    private readonly record struct Cast(int Power, Cell? Target, Enemy? Enemy, Troop? Troop, Cell Origin, bool Supply, bool Hotwired)
     {
         public Cell Cell => Target ?? throw new InvalidOperationException("Effect requires a target.");
         public Enemy Foe => Enemy ?? throw new InvalidOperationException("Effect requires an enemy target.");
@@ -15,17 +15,12 @@ public sealed partial class Combat
         e.Definition.Role == EnemyRole.Shield && e.Jammed == 0 && e.Cell.Distance(enemy.Cell) <= 1) ? 2 : 0;
 
     /// <summary>
-    /// One entry per <see cref="EffectKind"/>. Cards, supplies and leader abilities all resolve here,
-    /// so a new effect is one enum member plus one handler.
+    /// Card, supply and leader effects. Deployment is a separate two-target command.
     /// </summary>
     private static readonly Dictionary<EffectKind, Action<Combat, Cast>> Handlers = new()
     {
-        [EffectKind.Deploy] = (c, a) =>
-        {
-            var troop = new Troop(a.Card!, a.Cell, c._stats[Stat.TroopHp], c._stats[Stat.TroopAttack]);
-            c._troops.Add(troop);
-            c.TriggerFriendlyTile(troop);
-        },
+        [EffectKind.FireRelay] = (c, a) => c.SetTile(new TileEffect(TileKind.FireRelay, a.Cell, 0, a.Power)),
+        [EffectKind.ShieldRelay] = (c, a) => c.SetTile(new TileEffect(TileKind.ShieldRelay, a.Cell, 0, a.Power)),
         [EffectKind.Network] = (c, a) => c.OrganisationBlock += a.Power,
         [EffectKind.Armour] = (c, a) => a.Ally.Block += a.Power,
         [EffectKind.Intercept] = (c, a) => { c.OrganisationBlock += a.Power; a.Ally.Block += a.Power; },
@@ -36,7 +31,7 @@ public sealed partial class Combat
         [EffectKind.Exposed] = (c, a) => c.SetTile(new TileEffect(TileKind.Exposed, a.Cell, 2, a.Power)),
         [EffectKind.Pulse] = (c, a) =>
         {
-            if (c.Board.Cover.ContainsKey(a.Cell)) c.HitCover(a.Cell, a.Power);
+            if (c.Board.Cover.ContainsKey(a.Cell)) c.HitCover(a.Cell, a.Power, a.Origin);
             else c.CardHit(a, a.Foe, a.Power);
         },
         [EffectKind.Mark] = (c, a) => a.Foe.Mark += a.Power,
@@ -103,10 +98,11 @@ public sealed partial class Combat
         [EffectKind.Suppress] = (c, a) => { a.Foe.Suppressed += a.Power; c.CardHit(a, a.Foe, 3); },
         [EffectKind.Recall] = (c, a) =>
         {
-            int id = c._fallen[^1];
+            var troop = c._fallen[^1];
             c._fallen.RemoveAt(c._fallen.Count - 1);
-            c._hand.Add(id);
-            c._zones[id] = Zone.Hand;
+            c._reserve.Add(troop.Card);
+            c._hand.Add(troop.OrderId);
+            c._zones[troop.OrderId] = Zone.Hand;
             c.OrganisationBlock += a.Power;
         },
         [EffectKind.Kettle] = (c, a) =>
@@ -159,13 +155,12 @@ public sealed partial class Combat
         _ => null
     };
 
-    private void Resolve(EffectKind effect, int power, Cell? target, Card? card = null, bool supply = false, bool hotwired = false)
+    private void Resolve(EffectKind effect, int power, Cell? target, bool supply = false, bool hotwired = false)
     {
         if (!Handlers.TryGetValue(effect, out var handler)) throw new InvalidOperationException($"Unhandled effect {effect}.");
-        Cell origin = _troops.FirstOrDefault()?.Cell ?? new Cell(Board.Width / 2, Board.Height - 1);
         handler(this, new Cast(power, target,
-            card, target.HasValue ? _enemies.FirstOrDefault(e => e.Cell == target.Value) : null,
-            target.HasValue ? _troops.FirstOrDefault(t => t.Cell == target.Value) : null, origin, supply, hotwired));
+            target.HasValue ? _enemies.FirstOrDefault(e => e.Cell == target.Value) : null,
+            target.HasValue ? _troops.FirstOrDefault(t => t.Cell == target.Value) : null, CommanderCell, supply, hotwired));
     }
 
     /// <summary>Direct damage from a card, ability or supply. Card damage modifiers never apply to supplies.</summary>
@@ -184,12 +179,11 @@ public sealed partial class Combat
         var enemy = cast.Foe;
         CardHit(cast, enemy, cast.Power);
         var to = enemy.Cell with { Y = enemy.Cell.Y + direction };
-        if (_enemies.Contains(enemy) && CanEnter(to) && Board.CanTraverse(enemy.Cell, to))
-        {
-            enemy.Cell = to;
-            TriggerEnemyTile(enemy);
-        }
-        else AddLog("Displacement blocked; damage still resolved.");
+        int drop = _enemies.Contains(enemy) && CanEnter(to) ? Drop(enemy.Cell, to) : -1;
+        if (drop < 0) { AddLog("Displacement blocked; damage still resolved."); return; }
+        enemy.Cell = to;
+        if (drop > 0) HitEnemy(enemy, drop * FallDamage, to, ["LONG DROP"], direct: false);
+        if (_enemies.Contains(enemy)) TriggerEnemyTile(enemy);
     }
 
     private void HitEnemy(Enemy enemy, int amount, Cell from, IEnumerable<string>? combos = null, bool direct = true, bool markIncluded = false)
@@ -219,7 +213,8 @@ public sealed partial class Combat
     {
         var cells = AttackCells(troop.Kind, troop.Cell);
         foreach (var cover in Board.Cover.Keys.Where(cells.Contains).ToArray())
-            HitCover(cover, troop.Damage + StrikeBonus + bonus + HeightBonus(troop.Cell, cover, troop.Piece.Ranged));
+            HitCover(cover, troop.Damage + StrikeBonus + bonus + RelayPower(TileKind.FireRelay) + HeightBonus(troop.Cell, cover, troop.Piece.Ranged), troop.Cell);
+        if (!_troops.Contains(troop)) return;
         foreach (var enemy in _enemies.Where(e => cells.Contains(e.Cell)).ToArray())
         {
             var hit = PreviewAttack(troop, enemy);
@@ -234,7 +229,7 @@ public sealed partial class Combat
     public CommandResult UseAbility(Cell? target = null)
     {
         if (Ability is null) return CommandResult.Reject("This leader has no ability.");
-        if (Phase != Phase.Cards) return CommandResult.Reject("Leader abilities can only be used during card play.");
+        if (Phase != Phase.Command) return CommandResult.Reject("Use leader abilities on your turn.");
         if (AbilityCooldown > 0) return CommandResult.Reject($"{Ability.Name} recharges in {AbilityCooldown} round(s).");
         if (Requirement(Ability.Effect) is { } unmet) return CommandResult.Reject(unmet);
         if (Ability.Target != TargetKind.None && (!target.HasValue || !AbilityTargets().Contains(target.Value)))
@@ -256,7 +251,7 @@ public sealed partial class Combat
 
     public CommandResult UseSupply(int slot, Cell? target = null)
     {
-        if (Phase != Phase.Cards) return CommandResult.Reject("Supplies can only be used during card play.");
+        if (Phase != Phase.Command) return CommandResult.Reject("Use supplies on your turn.");
         if (SupplyUses <= 0) return CommandResult.Reject("No supply uses left this round.");
         if (slot < 0 || slot >= _supplies.Count) return CommandResult.Reject("That supply slot is empty.");
         var supply = Content.Supply(_supplies[slot]);
@@ -276,10 +271,12 @@ public sealed partial class Combat
 
     private void TriggerEnemyTile(Enemy enemy)
     {
+        Collect(enemy.Cell, friendly: false);
         if (Board.Hazards.TryGetValue(enemy.Cell, out int power)) HitEnemy(enemy, power, enemy.Cell, direct: false);
         foreach (var tile in _tiles.Where(t => t.Cell == enemy.Cell).ToArray())
         {
             if (!_enemies.Contains(enemy)) break;
+            if (tile.IsRelay) { Disrupt(tile); continue; }
             if (tile.Kind == TileKind.Acid) enemy.Corrosion += tile.Power;
             if (tile.Kind is not (TileKind.Trap or TileKind.Mine)) continue;
             _tiles.Remove(tile);
@@ -292,6 +289,7 @@ public sealed partial class Combat
 
     private void HitTroop(Troop troop, int power, Cell from, string[]? combos = null)
     {
+        if (!_troops.Contains(troop)) return;
         var damage = Damage(troop.Hp, troop.Block, power);
         troop.Hp = damage.Hp;
         troop.Block = damage.Block;
@@ -301,13 +299,14 @@ public sealed partial class Combat
         AddLog($"{troop.Card.Name} loses {damage.Lost} HP.");
         if (troop.Hp > 0) return;
         _troops.Remove(troop);
-        _zones[troop.Card.Id] = Zone.Unavailable;
-        _fallen.Add(troop.Card.Id);
+        _zones[troop.OrderId] = Zone.Unavailable;
+        _fallen.Add(troop);
         AddLog($"{troop.Card.Name} unavailable until next fight.");
     }
 
     private void TriggerFriendlyTile(Troop troop)
     {
+        Collect(troop.Cell, friendly: true);
         if (Board.Hazards.TryGetValue(troop.Cell, out int power)) HitTroop(troop, power, troop.Cell);
         if (!_troops.Contains(troop)) return;
         var hazard = _tiles.FirstOrDefault(t => t.Cell == troop.Cell && t.Kind == TileKind.EnemyHazard);

@@ -2,9 +2,18 @@ namespace FutureDark.Rules;
 
 public static partial class Content
 {
+    public static readonly CardDef DeployOrder = new("deploy", "Deploy", CardKind.Action, 1, TargetKind.Deployment, EffectKind.Deploy,
+        "Choose a reserve, then a friendly landing tile. Pay the recruit's listed AP.", "Any order can deploy any recruit.");
+    public static readonly CardDef ForwardOrder = DeployOrder with { Id = "forward-deploy", Name = "Forward Deploy",
+        Text = "Choose a reserve and pay its listed AP. Land in the friendly zone or one row beyond it." };
+
     /// <summary>Cards every faction can be offered. Tier is the unlock pack (0 = available from the first run).</summary>
     private static CardDef[] SharedCards() =>
     [
+        new("fire-relay", "Fire Control Relay", CardKind.Board, 1, TargetKind.EmptyCell, EffectKind.FireRelay,
+            "Install +{p} team attack on a free tile. Your commander and troops gain the bonus while the relay stands.", "Protect the relay: enemy fire or entry disrupts it.", 1, 1, Exhaust: true),
+        new("shield-relay", "Aegis Relay", CardKind.Board, 1, TargetKind.EmptyCell, EffectKind.ShieldRelay,
+            "Install a relay to reduce enemy hits by {p}. Protects troops and commander until enemy fire or entry disrupts it.", "A sheltered position keeps the whole team protected.", 1, 1, Exhaust: true),
         new("network", "Emergency Network", CardKind.Block, 1, TargetKind.None, EffectKind.Network,
             "Give the organisation {p} block.\nDoes not protect troops.", "Silence the attack. Preserve the movement.", 7, 3),
         new("armour", "Field Armour", CardKind.Block, 1, TargetKind.Troop, EffectKind.Armour,
@@ -14,7 +23,7 @@ public static partial class Content
         new("pulse", "Signal Spike", CardKind.Action, 1, TargetKind.Enemy, EffectKind.Pulse,
             "Deal {p} damage. Can also target destructible cover.", "BREACH / Marks amplify direct hits", 6),
         new("barricade", "Barricade", CardKind.Board, 1, TargetKind.EmptyCell, EffectKind.Barricade,
-            "Deny movement on an empty tile for {p} enemy phases.\nNever blocks organisation damage.", "Control movement, not fire or vision.", 2, 1),
+            "Deny movement on an empty tile for {p} enemy phases.\nDoes not block fire.", "Block a committed advance.", 2, 1),
         new("strike", "Coordinated Strike", CardKind.Action, 1, TargetKind.None, EffectKind.Strike,
             "All troops gain +{p} damage this round.\nHits on exposed enemies gain +3 more.", "KILL CIRCUIT / Strike + Exposed Ground", 2, 1),
         new("exposed", "Exposed Ground", CardKind.Board, 1, TargetKind.Cell, EffectKind.Exposed,

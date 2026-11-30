@@ -103,7 +103,7 @@ public partial class HandView : Control
                 slot.Rect = new Rect2(slot.Rect.Position.Lerp(target.Position, weight), slot.Rect.Size.Lerp(target.Size, weight));
             }
             var card = battle.GetCard(id);
-            CardPainter.Draw(this, card, slot.Rect, selected, hover, battle.Phase == Phase.Cards && card.Definition.Cost > battle.Ap,
+            CardPainter.Draw(this, card, slot.Rect, selected, hover, battle.Phase == Phase.Command && card.Definition.Cost > battle.Ap,
                 i + 1, battle.Phase == Phase.Discard && selected);
         }
         if (count == 0)

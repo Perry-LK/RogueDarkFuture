@@ -13,10 +13,12 @@ public sealed record VisualImpact(Impact Impact, float Start);
 public partial class CombatScreen : Screen
 {
     private sealed record UnitMotion(Vector2 From, Vector2 To, float Start);
+    private sealed record Piece(Cell Cell, UnitFigure Figure, bool Hostile, bool Commander);
 
     private BoardView _board = null!;
     private HandView _hand = null!;
-    private Control _bar = null!, _strip = null!;
+    private Control _bar = null!, _strip = null!, _reserves = null!;
+    private Button _mapMode = null!;
     private readonly Dictionary<string, UnitMotion> _motions = new();
     private string _nextNotice = "";
     private float _lock;
@@ -27,10 +29,13 @@ public partial class CombatScreen : Screen
     public FactionId Faction => Run.Faction.Id;
     public string LeaderName => Run.Leader.Name;
     public int Act => Run.Act;
+    public int MaxHp => Run.MaxHp;
     public string SiteName => Run.CurrentSite?.Name ?? "";
 
     public int? SelectedCard { get; private set; }
     public int? SelectedTroop { get; private set; }
+    public int? SelectedRecruit { get; private set; }
+    public bool CommanderSelected { get; private set; }
     public int? SelectedEnemy { get; private set; }
     public int? SelectedSupply { get; private set; }
     public bool AbilityArmed { get; private set; }
@@ -58,14 +63,20 @@ public partial class CombatScreen : Screen
         _hand = HandView.Create(this);
         _bar = new VBoxContainer();
         _strip = Ui.HBox(10);
+        _reserves = Ui.HBox(8);
+        var reserveScroll = new ScrollContainer { VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true, CustomMinimumSize = new Vector2(0, 52) };
+        reserveScroll.AddChild(_reserves);
+        _mapMode = Ui.Button("map-mode", "TACTICAL VIEW  [V]", ToggleMap, tooltip: "Switch between the field and the unobstructed tactical map.");
         var layout = Ui.VBox(8,
             _bar,
             Ui.HBox(14, _board.Expand(true, true), InspectorView.Create(this)).Expand(false, true),
+            Ui.HBox(10, Centred(Ui.Label("RESERVE", UiTheme.Tag)), reserveScroll.Expand(), _mapMode),
             _strip,
             _hand);
         AddChild(Ui.Margin(layout, 28, 14).FullRect());
-        Hint = "Every enemy attack threatens organisation HP. Deploy, disrupt, then connect.";
-        Notify("Your turn / Round 1", "Card play is open. Enemy plans are committed.");
+        Hint = "Choose Deploy, a reserve, then a landing tile. Select HQ to relocate or shoot.";
+        Notify("Commander on station", $"{LeaderName} / Your orders, round 1.");
         RefreshHud();
     }
 
@@ -75,6 +86,17 @@ public partial class CombatScreen : Screen
     private void RefreshHud()
     {
         var battle = Battle;
+        Ui.Clear(_reserves);
+        foreach (var recruit in battle.Reserve)
+        {
+            var button = Ui.Button($"reserve-{recruit.Id}", $"{recruit.Name}  /  {recruit.Definition.Cost} AP", () => SelectRecruit(recruit),
+                SelectedRecruit == recruit.Id ? UiTheme.Primary : UiTheme.Tab, battle.Phase == Phase.Command,
+                Content.RulesText(recruit));
+            button.Icon = Emblems.Texture(Emblems.Of(recruit.Definition));
+            button.AddThemeConstantOverride("icon_max_width", 32);
+            _reserves.AddChild(button);
+        }
+        if (battle.Reserve.Count == 0) _reserves.AddChild(Centred(Ui.Label("No reserves waiting", UiTheme.Muted)).Min(0, 48));
         Ui.Clear(_bar);
         _bar.AddChild(RunBar.Build(Game, Run.CurrentSite is { } site ? DistrictMapView.Kind(site.Kind) : "Operation"));
 
@@ -86,7 +108,7 @@ public partial class CombatScreen : Screen
                 : AbilityArmed ? "CHOOSE A TARGET" : "READY  [A]";
             var face = Ui.HBox(12, Ui.Icon(Emblems.Of(Faction), 34, Palette.Faction(Faction).Lightened(.3f)),
                 Ui.VBox(0, Ui.Label(ability.Name, UiTheme.Sub), Ui.Label(state, UiTheme.Tag)));
-            var button = Ui.Tile("ability", face, ArmAbility, AbilityArmed, 250, 54, battle.Phase == Phase.Cards && battle.AbilityCooldown == 0);
+            var button = Ui.Tile("ability", face, ArmAbility, AbilityArmed, 250, 54, battle.Phase == Phase.Command && battle.AbilityCooldown == 0);
             button.TooltipText = ability.Description;
             button.MouseEntered += () => HoverAbility = true;
             button.MouseExited += () => HoverAbility = false;
@@ -102,7 +124,7 @@ public partial class CombatScreen : Screen
             }
             var supply = Content.Supply(battle.Supplies[i]);
             var button = Ui.IconButton("supply-" + i, Emblems.Of(supply), $"{supply.Name}: {supply.Description}", () => SelectSupply(slot),
-                enabled: battle.Phase == Phase.Cards && battle.SupplyUses > 0).Min(50, 54);
+                enabled: battle.Phase == Phase.Command && battle.SupplyUses > 0).Min(50, 54);
             button.ThemeTypeVariation = SelectedSupply == i ? UiTheme.Tab : "";
             button.ToggleMode = SelectedSupply == i;
             button.ButtonPressed = SelectedSupply == i;
@@ -120,15 +142,14 @@ public partial class CombatScreen : Screen
         _strip.AddChild(RunBar.Readout(Emblem.Shield, $"{battle.OrganisationBlock}", "Organisation block. Separate from troop block; expires after the enemy phase."));
         _strip.AddChild(Ui.Spacer(10));
         Troop? troop = battle.Troops.FirstOrDefault(t => t.Card.Id == SelectedTroop);
-        if (battle.Phase == Phase.Movement && troop is { MovesLeft: > 0 })
-        {
-            int holder = troop.Card.Id;
-            _strip.AddChild(Ui.Button("hold", "HOLD POSITION", () => HoldTroop(holder)).Min(170, 54));
-        }
+        if (battle.Phase == Phase.Command && troop is not null)
+            _strip.AddChild(Ui.Button("fire", "FIRE PATTERN", () => FireTroop(troop.Card.Id), enabled: troop.CanAttack));
+        // Shots still on offer: ending the turn forfeits them, so say so on the button.
+        int shots = battle.Phase != Phase.Command ? 0 : (battle.CommanderTargets().Any(c => battle.Enemies.Any(e => e.Cell == c)) ? 1 : 0) +
+            battle.Troops.Count(t => t.CanAttack && battle.Enemies.Any(e => battle.AttackCells(t.Kind, t.Cell).Contains(e.Cell)));
         string label = battle.Phase switch
         {
-            Phase.Cards => "ISSUE ORDERS  >",
-            Phase.Movement => "HOLD & ATTACK  >",
+            Phase.Command => shots > 0 ? $"END TURN  /  {shots} SHOT{(shots == 1 ? "" : "S")} READY  >" : "END TURN  >",
             Phase.Discard => $"DISCARD {Discards.Count}/{battle.RequiredDiscards}  >",
             Phase.Victory => "CLAIM SECTOR  >",
             _ => "FINAL REPORT  >"
@@ -146,18 +167,18 @@ public partial class CombatScreen : Screen
         NoticeTime = Math.Max(0, NoticeTime - Delta);
         if (NoticeTime <= 0 && _nextNotice.Length > 0)
         {
-            Notify(_nextNotice, "Card play is open. Plan your next connection.");
+            Notify(_nextNotice, "Command is yours. Move, fire and play cards in any order.");
             _nextNotice = "";
         }
         Effects.RemoveAll(e => EffectClock - e.Start > 1.8f);
         foreach (string key in _motions.Where(p => Clock - p.Value.Start > .35f).Select(p => p.Key).ToArray()) _motions.Remove(key);
-        _board.Impulse = Vector2.Zero;
-        var combo = Effects.FirstOrDefault(e => e.Impact.Combos.Length > 0);
-        if (!Options.ReducedMotion && combo is not null && EffectClock - combo.Start is >= 0 and < .32f)
-        {
-            float age = EffectClock - combo.Start;
-            _board.Impulse = new Vector2(Mathf.Sin(age * 75), Mathf.Cos(age * 63)) * (1 - age / .32f) * 3 * Options.Shake;
-        }
+    }
+
+    private static Label Centred(Label label)
+    {
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.SizeFlagsVertical = SizeFlags.Fill;
+        return label;
     }
 
     private void Notify(string title, string detail, string next = "")
@@ -170,16 +191,45 @@ public partial class CombatScreen : Screen
 
     // ---- Animation ------------------------------------------------------------------------------------------
 
-    private Dictionary<string, Cell> Positions() => Battle.Troops.Select(t => ("t" + t.Card.Id, t.Cell))
-        .Concat(Battle.Enemies.Select(e => ("e" + e.Id, e.Cell))).ToDictionary(pair => pair.Item1, pair => pair.Cell);
-
-    private void AnimateMoves(Dictionary<string, Cell> before)
+    private Dictionary<string, Piece> Pieces()
     {
-        if (Options.ReducedMotion) return;
-        foreach (var (key, cell) in Positions())
-            if (before.TryGetValue(key, out var old) && old != cell)
-                _motions[key] = new UnitMotion(_board.CellPoint(old), _board.CellPoint(cell), Clock);
-        if (_motions.Count > 0) _lock = Math.Max(_lock, .3f);
+        var pieces = new Dictionary<string, Piece> { ["hq"] = new(Battle.CommanderCell, UnitFigure.Heavy, false, true) };
+        foreach (var troop in Battle.Troops) pieces["t" + troop.Card.Id] = new(troop.Cell, BoardArt.FigureOf(troop.Kind), false, false);
+        foreach (var enemy in Battle.Enemies) pieces["e" + enemy.Id] = new(enemy.Cell, BoardArt.FigureOf(enemy.Definition), true, false);
+        return pieces;
+    }
+
+    /// <summary>Runs a rules command and, when it succeeds, animates everything it changed on the board.</summary>
+    private CommandResult Execute(Func<CommandResult> command)
+    {
+        var before = Pieces();
+        var result = command();
+        if (result.Ok) Animate(before);
+        return result;
+    }
+
+    /// <summary>Arrivals drop in, moves slide, then the volley plays out; a piece that fell fades when its last hit lands.</summary>
+    private void Animate(Dictionary<string, Piece> before)
+    {
+        var after = Pieces();
+        bool moved = false;
+        foreach (var (key, piece) in after)
+        {
+            if (!before.TryGetValue(key, out var old)) { _board.Arrive(key, piece.Cell); continue; }
+            if (old.Cell == piece.Cell) continue;
+            moved = true;
+            if (!Options.ReducedMotion) _motions[key] = new UnitMotion(_board.CellPoint(old.Cell), _board.CellPoint(piece.Cell), Clock);
+        }
+        if (moved)
+        {
+            Game.Audio.Step();
+            _lock = Math.Max(_lock, .3f);
+        }
+        AnimateImpacts(moved && !Options.ReducedMotion ? .32f : 0);
+        foreach (var (key, piece) in before)
+            if (!after.ContainsKey(key))
+                _board.Fade(piece.Figure, piece.Hostile, piece.Commander, piece.Cell,
+                    Effects.Where(e => e.Impact.To == piece.Cell).Select(e => e.Start + .1f).DefaultIfEmpty(0).Max());
     }
 
     public Vector2 UnitPosition(string id, Cell cell)
@@ -189,23 +239,24 @@ public partial class CombatScreen : Screen
         return motion.From.Lerp(motion.To, t * t * (3 - 2 * t));
     }
 
-    private void AnimateImpacts()
+    private void AnimateImpacts(float delay)
     {
         var impacts = Battle.Impacts;
         if (impacts.Count == 0) { _lock = Math.Max(_lock, Options.ReducedMotion ? .06f : .14f); return; }
         Effects.Clear();
         EffectClock = 0;
-        for (int i = 0; i < impacts.Count; i++) Effects.Add(new VisualImpact(impacts[i], Options.ReducedMotion ? 0 : i * .12f));
-        bool combo = impacts.Any(i => i.Combos.Length > 0);
-        _lock = Math.Max(_lock, combo ? 1.15f + impacts.Count * .12f : .25f);
-        if (combo) Game.Audio.Combo();
+        float stagger = Options.ReducedMotion ? 0 : impacts.Count > 8 ? .07f : .12f;
+        for (int i = 0; i < impacts.Count; i++) Effects.Add(new VisualImpact(impacts[i], delay + i * stagger));
+        _lock = Math.Max(_lock, Effects[^1].Start + (impacts.Any(i => i.Combos.Length > 0) ? 1.15f : .4f));
+        _board.PlayImpacts(Effects);
     }
 
     // ---- Commands -------------------------------------------------------------------------------------------
 
     private void ClearSelection()
     {
-        SelectedCard = SelectedTroop = SelectedEnemy = SelectedSupply = null;
+        SelectedCard = SelectedRecruit = SelectedTroop = SelectedEnemy = SelectedSupply = null;
+        CommanderSelected = false;
         AbilityArmed = false;
         Discards.Clear();
         Hint = "";
@@ -213,7 +264,7 @@ public partial class CombatScreen : Screen
 
     public override bool Cancel()
     {
-        bool had = SelectedCard.HasValue || SelectedTroop.HasValue || SelectedEnemy.HasValue || SelectedSupply.HasValue || AbilityArmed || Discards.Count > 0;
+        bool had = CommanderSelected || SelectedRecruit.HasValue || SelectedCard.HasValue || SelectedTroop.HasValue || SelectedEnemy.HasValue || SelectedSupply.HasValue || AbilityArmed || Discards.Count > 0;
         ClearSelection();
         _board.Cursor = null;
         if (had) RefreshHud();
@@ -235,39 +286,60 @@ public partial class CombatScreen : Screen
             RefreshHud();
             return;
         }
-        if (battle.Phase != Phase.Cards) { Game.Toast("Card play is closed for this round.", true); return; }
+        if (battle.Phase != Phase.Command) { Game.Toast("Card play is closed for this round.", true); return; }
         var card = battle.GetCard(id);
         if (card.Definition.Cost > battle.Ap) { Game.Toast($"Need {card.Definition.Cost} AP to play {card.Name}.", true); return; }
         bool deselect = SelectedCard == id;
+        int? recruit = SelectedRecruit;
         ClearSelection();
         if (deselect) { RefreshHud(); return; }
         if (card.Definition.Target == TargetKind.None) { PlayCard(id, null); return; }
         SelectedCard = id;
-        Hint = battle.CardTargets(id).Count == 0 ? "No legal targets. Cancel, or deploy a troop first."
+        if (card.Definition.Effect == EffectKind.Deploy)
+        {
+            SelectedRecruit = recruit ?? (battle.Reserve.Count == 1 ? battle.Reserve[0].Id : null);
+            Hint = SelectedRecruit.HasValue ? "Choose a highlighted landing tile." : "Choose a recruit from the reserve strip.";
+        }
+        else Hint = battle.CardTargets(id).Count == 0 ? "No legal targets. Cancel, or deploy a troop first."
             : $"{card.Name}: choose a highlighted {(card.Definition.Target == TargetKind.Troop ? "troop" : card.Definition.Target == TargetKind.Enemy ? "enemy" : "tile")}.";
         RefreshHud();
+    }
+
+    private void SelectRecruit(Card recruit)
+    {
+        if (Locked || Battle.Phase != Phase.Command) return;
+        if (Battle.Ap < recruit.Definition.Cost) { Game.Toast($"{recruit.Name} needs {recruit.Definition.Cost} AP to deploy.", true); return; }
+        int? order = SelectedCard is { } id && Battle.GetCard(id).Definition.Effect == EffectKind.Deploy ? id : null;
+        ClearSelection();
+        SelectedRecruit = recruit.Id;
+        SelectedCard = order;
+        Hint = order.HasValue ? $"{recruit.Name}: choose a highlighted landing tile." : $"{recruit.Name} standing by. Select a Deploy order.";
+        RefreshHud();
+    }
+
+    private void ToggleMap()
+    {
+        _board.Flat = !_board.Flat;
+        _mapMode.Text = _board.Flat ? "FIELD VIEW  [V]" : "TACTICAL VIEW  [V]";
     }
 
     private void PlayCard(int id, Cell? target)
     {
         var battle = Battle;
         var card = battle.GetCard(id);
-        var before = Positions();
-        var result = battle.Play(id, target);
+        var result = Execute(() => battle.Play(id, target, SelectedRecruit));
         if (result.Ok)
         {
             Vector2 to = target.HasValue ? _board.GlobalPosition + _board.CellPoint(target.Value) : _board.GlobalPosition + _board.Size / 2;
             _hand.Fly(card, to - _hand.GlobalPosition);
             ClearSelection();
-            AnimateMoves(before);
-            AnimateImpacts();
         }
         Game.Do(result);
     }
 
     private void ArmAbility()
     {
-        if (Locked || Battle.Ability is not { } ability) return;
+        if (Locked || Battle.Phase != Phase.Command || Battle.Ability is not { } ability) return;
         if (ability.Target == TargetKind.None) { UseAbility(null); return; }
         bool arm = !AbilityArmed;
         ClearSelection();
@@ -278,15 +350,15 @@ public partial class CombatScreen : Screen
 
     private void UseAbility(Cell? target)
     {
-        var result = Battle.UseAbility(target);
-        if (result.Ok) { ClearSelection(); AnimateImpacts(); }
+        var result = Execute(() => Battle.UseAbility(target));
+        if (result.Ok) ClearSelection();
         Game.Do(result);
     }
 
     private void SelectSupply(int slot)
     {
         var battle = Battle;
-        if (Locked || slot >= battle.Supplies.Count) return;
+        if (Locked || Battle.Phase != Phase.Command || slot >= battle.Supplies.Count) return;
         var supply = Content.Supply(battle.Supplies[slot]);
         bool deselect = SelectedSupply == slot;
         ClearSelection();
@@ -299,43 +371,48 @@ public partial class CombatScreen : Screen
 
     private void UseSupply(int slot, Cell? target)
     {
-        var result = Battle.UseSupply(slot, target);
-        if (result.Ok) { ClearSelection(); AnimateImpacts(); }
+        var result = Execute(() => Battle.UseSupply(slot, target));
+        if (result.Ok) ClearSelection();
         Game.Do(result);
     }
 
-    private void HoldTroop(int cardId)
+    private void FireTroop(int cardId)
     {
         if (Locked) return;
-        Game.Do(Battle.Hold(cardId));
+        Game.Do(Execute(() => Battle.Attack(cardId)));
     }
 
     public void ClickCell(Cell cell)
     {
         var battle = Battle;
-        if (Locked || battle.Phase is not (Phase.Cards or Phase.Movement)) return;
-        if (battle.Phase == Phase.Cards)
+        if (Locked || battle.Phase != Phase.Command) return;
+        if (AbilityArmed) { UseAbility(cell); return; }
+        if (SelectedSupply is { } slot) { UseSupply(slot, cell); return; }
+        if (SelectedCard is { } card) { PlayCard(card, cell); return; }
+        if (cell == battle.CommanderCell)
         {
-            if (AbilityArmed) { UseAbility(cell); return; }
-            if (SelectedSupply is { } slot) { UseSupply(slot, cell); return; }
-            if (SelectedCard is { } card) { PlayCard(card, cell); return; }
+            ClearSelection();
+            CommanderSelected = true;
+            RefreshHud();
+            return;
         }
         var troop = battle.Troops.FirstOrDefault(t => t.Cell == cell);
-        if (SelectedTroop is { } selected && battle.Phase == Phase.Movement)
+        var enemy = battle.Enemies.FirstOrDefault(e => e.Cell == cell);
+        if (troop is null && (CommanderSelected || SelectedTroop.HasValue))
         {
-            if (troop?.Card.Id == selected) { HoldTroop(selected); return; }
-            if (troop is null && !battle.Enemies.Any(e => e.Cell == cell))
+            bool target = enemy is not null || battle.Board.Cover.ContainsKey(cell);
+            if (SelectedTroop is { } id && target && battle.Troops.FirstOrDefault(t => t.Card.Id == id) is { CanAttack: true } actor &&
+                battle.AttackCells(actor.Kind, actor.Cell).Contains(cell)) { FireTroop(id); return; }
+            if (!target || CommanderSelected && battle.CommanderTargets().Contains(cell))
             {
-                var before = Positions();
-                var result = battle.Move(selected, cell);
-                if (result.Ok) { AnimateMoves(before); if (battle.Impacts.Count > 0) AnimateImpacts(); }
-                Game.Do(result);
+                Game.Do(Execute(() => CommanderSelected ? target ? battle.CommanderAttack(cell) : battle.MoveCommander(cell)
+                    : battle.Move(SelectedTroop!.Value, cell)));
                 return;
             }
         }
-        Hint = "";
-        if (troop is not null) { SelectedTroop = troop.Card.Id; SelectedEnemy = null; }
-        else if (battle.Enemies.FirstOrDefault(e => e.Cell == cell) is { } enemy) { SelectedEnemy = enemy.Id; SelectedTroop = null; }
+        ClearSelection();
+        SelectedTroop = troop?.Card.Id;
+        SelectedEnemy = enemy?.Id;
         RefreshHud();
     }
 
@@ -346,25 +423,17 @@ public partial class CombatScreen : Screen
         CommandResult result;
         switch (battle.Phase)
         {
-            case Phase.Cards:
-                result = battle.BeginMovement();
-                if (result.Ok) Notify("Board orders", "Move your pieces, then commit their attacks.");
-                break;
-            case Phase.Movement:
-                result = battle.ResolveTroops();
-                if (result.Ok) AnimateImpacts();
+            case Phase.Command:
+                result = battle.EndTurn();
                 break;
             case Phase.Discard:
-                var before = Positions();
                 var discarded = Discards.Select(battle.GetCard).ToArray();
-                result = battle.ConfirmDiscard(Discards);
+                result = Execute(() => battle.ConfirmDiscard(Discards));
                 if (result.Ok)
                 {
                     foreach (var card in discarded) _hand.Fly(card, _hand.Size - new Vector2(70, 40));
-                    AnimateMoves(before);
-                    AnimateImpacts();
                     _lock = Math.Max(_lock, 1.05f);
-                    Notify("Enemy turn", "Committed plans resolve. Your next hand is being dealt.", $"Your turn / Round {battle.Round}");
+                    Notify("Enemy turn", "Committed plans resolve.", battle.Phase == Phase.Command ? $"Your turn / Round {battle.Round}" : "");
                 }
                 break;
             default:
@@ -390,6 +459,7 @@ public partial class CombatScreen : Screen
         {
             case Key.Space: AdvancePhase(); return true;
             case Key.A: ArmAbility(); return true;
+            case Key.V: ToggleMap(); return true;
             case Key.Left: MoveCursor(-1, 0); return true;
             case Key.Right: MoveCursor(1, 0); return true;
             case Key.Up: MoveCursor(0, -1); return true;
@@ -402,7 +472,7 @@ public partial class CombatScreen : Screen
     private void MoveCursor(int dx, int dy)
     {
         var grid = Battle.Board;
-        Cell from = _board.Cursor ?? Battle.Troops.FirstOrDefault()?.Cell ?? new Cell(grid.Width / 2, grid.Height - 1);
+        Cell from = _board.Cursor ?? Battle.CommanderCell;
         // Skip over holes in irregular boards so the cursor never gets stuck.
         for (int step = 1; step <= Math.Max(grid.Width, grid.Height); step++)
         {

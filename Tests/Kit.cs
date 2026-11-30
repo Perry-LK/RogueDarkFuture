@@ -39,12 +39,30 @@ internal static class Kit
             new Loadout(stats ?? StatSheet.Empty, supplies ?? [], ability));
 
     public static int InHand(Combat battle, string id) => battle.Hand.First(key => battle.GetCard(key).Definition.Id == id);
-    public static void Play(Combat battle, string id, Cell? target = null) => Ok(battle.Play(InHand(battle, id), target));
+    public static void Play(Combat battle, string id, Cell? target = null)
+    {
+        if (Content.Card(id).Piece is null) { Ok(battle.Play(InHand(battle, id), target)); return; }
+        var recruit = battle.Reserve.First(c => c.Definition.Id == id);
+        int order = battle.Hand.Where(i => battle.GetCard(i).Definition.Effect == EffectKind.Deploy)
+            .OrderByDescending(i => i == recruit.Id).First();
+        Ok(battle.Play(order, target, recruit.Id));
+    }
+
+    public static void FireTeam(Combat battle)
+    {
+        foreach (var t in battle.Troops.Where(t => t.CanAttack))
+        {
+            if (battle.Phase != Phase.Command) break;
+            var cells = battle.AttackCells(t.Kind, t.Cell);
+            if (battle.Enemies.Any(e => cells.Contains(e.Cell)) || battle.Board.Cover.Keys.Any(cells.Contains))
+                Ok(battle.Attack(t.Card.Id));
+        }
+    }
 
     public static void End(Combat battle)
     {
-        if (battle.Phase == Phase.Cards) Ok(battle.BeginMovement());
-        if (battle.Phase == Phase.Movement) Ok(battle.ResolveTroops());
+        if (battle.Phase == Phase.Command) FireTeam(battle);
+        if (battle.Phase == Phase.Command) Ok(battle.EndTurn());
         if (battle.Phase == Phase.Discard) Ok(battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray()));
         battle.AssertConservation();
     }

@@ -143,9 +143,8 @@ public partial class SmokeRunner : Node
         {
             foreach (var enemy in battle.Enemies) { enemy.Hp = 1; enemy.Block = 0; }
             int pulse = battle.Hand.FirstOrDefault(id => battle.GetCard(id).Definition.Id == "pulse", -1);
-            if (battle.Phase == Phase.Cards && pulse >= 0 && battle.Ap > 0) battle.Play(pulse, battle.Enemies[0].Cell);
-            else if (battle.Phase == Phase.Cards) battle.BeginMovement();
-            else if (battle.Phase == Phase.Movement) battle.ResolveTroops();
+            if (battle.Phase == Phase.Command && pulse >= 0 && battle.Ap > 0) battle.Play(pulse, battle.Enemies[0].Cell);
+            else if (battle.Phase == Phase.Command) battle.EndTurn();
             else if (battle.Phase == Phase.Discard) battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray());
             else break;
         }
@@ -228,6 +227,7 @@ public partial class SmokeRunner : Node
                 Start(WithDeck(At(Fresh(faction), SiteKind.Skirmish, 3), Content.Faction(faction).StarterDeck));
                 break;
             case "combo":
+            case "preview":
             case "enemyturn":
                 Step(() =>
                 {
@@ -237,26 +237,44 @@ public partial class SmokeRunner : Node
                             "runner", "marksman", "marksman", "recon", "recon", "network", "network", "pulse", "march", "strike"));
                         var battle = run.Battle!;
                         bool lane = battle.Board.Deployment.Any(cell => battle.CanEnter(cell) && battle.Enemies.Any(e => battle.AttackCells(PieceKind.Marksman, cell).Contains(e.Cell)));
-                        if (!lane || !new[] { "marksman", "recon" }.All(id => battle.Hand.Any(card => battle.GetCard(card).Definition.Id == id))) continue;
+                        if (!lane || !new[] { "deploy", "recon" }.All(id => battle.Hand.Any(card => battle.GetCard(card).Definition.Id == id))) continue;
                         _game.StartRun(run);
                         return;
                     }
                     Fail("No seed offered a Ghost Signal opening.");
                 }, .8f);
-                ClickCard("marksman");
+                ClickCard("deploy");
+                Press("reserve-2");
                 ClickCell(() => Battle.Board.Deployment.First(cell => Battle.CanEnter(cell) && Battle.Enemies.Any(e => Battle.AttackCells(PieceKind.Marksman, cell).Contains(e.Cell))));
                 Step(() => Check(Battle.Troops.Count == 1, "Clicking a deployment tile must deploy the selected troop."));
                 ClickCard("recon");
-                Step(() => Tap(Key.Space));
-                Step(() => Tap(Key.Space), .25f);
+                ClickCell(() => Battle.Troops[0].Cell);
+                if (name == "preview")
+                {
+                    Step(() => Check(Fight.SelectedTroop == Battle.Troops[0].Card.Id && Battle.Troops[0].CanAttack,
+                        "A freshly deployed troop must be selectable with its attack ready."));
+                    break;
+                }
+                Press("fire", .25f);
                 Step(() => Check(Battle.ComboHits > 0 && Fight.Effects.Any(e => e.Impact.Combos.Contains("GHOST SIGNAL")), "Recon + Marksman must connect Ghost Signal."), .5f, true);
                 if (name == "enemyturn")
                 {
+                    Press("phase");
                     Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.RectOf(Battle.Hand[0]).GetCenter()));
                     Step(() => ClickAt(Fight.Hand.GetGlobalTransformWithCanvas() * Fight.Hand.RectOf(Battle.Hand[1]).GetCenter()));
                     Press("phase", .3f);
                     Step(() => Check(Battle.Round == 2, "Confirming discards must resolve the enemy phase."), .2f, true);
                 }
+                Finish(true);
+                return;
+            case "blast":
+                Start(WithDeck(At(Fresh(faction), SiteKind.Skirmish), Pulses));
+                int fuel = 0;
+                Step(() => fuel = Battle.Board.Volatile.Count);
+                ClickCard("pulse");
+                ClickCell(() => Battle.Board.Volatile.Keys.OrderBy(c => c.Y).ThenBy(c => c.X).First());
+                Step(() => Check(Battle.Board.Volatile.Count < fuel && Fight.Effects.Any(e => e.Impact.Kind == ImpactKind.Blast),
+                    "A Signal Spike on a fuel cell must detonate it."), .3f, true);
                 Finish(true);
                 return;
             case "ability":
@@ -274,21 +292,16 @@ public partial class SmokeRunner : Node
                 Step(() => Check(_game.Run!.Deck.Count(c => c.Upgraded) == 1 && _game.TopOverlay is null, "A refit must upgrade exactly the chosen card."));
                 break;
             case "orders":
-                Step(() =>
-                {
-                    for (int seed = 1; seed <= 200; seed++)
-                    {
-                        var run = RunState.Restore(At(Fresh(FactionId.Resistance, seed), SiteKind.Skirmish));
-                        if (!run.Battle!.Hand.Any(card => run.Battle.GetCard(card).Definition.Id == "runner")) continue;
-                        _game.StartRun(run);
-                        return;
-                    }
-                    Fail("No seed dealt a Runner.");
-                }, .8f);
-                ClickCard("runner");
+                Start(At(Fresh(FactionId.Resistance), SiteKind.Skirmish));
+                Step(() => Check(Battle.Board.Cells.All(c => Fight.Board.CellAt(Fight.Board.CellPoint(c)) == c),
+                    "Raised field picking must prefer the tile center over foreground sprites."));
+                Press("map-mode");
+                Step(() => Check(Fight.Board.Flat && Battle.Board.Cells.All(c => Fight.Board.CellAt(Fight.Board.CellPoint(c)) == c),
+                    "Every tile must be pickable in tactical view, including tiles behind HQ, units and walls."));
+                ClickCard("deploy");
+                Press("reserve-2");
                 ClickCell(() => Battle.Board.Deployment.First(Battle.CanEnter));
-                Press("phase");
-                Step(() => Check(Battle.Phase == Phase.Movement, "The phase button must open troop orders."));
+                Step(() => Check(Battle.Troops.Single().Card.Id == 2 && Battle.Phase == Phase.Command, "Deploy must land the chosen recruit without closing card play."));
                 ClickCell(() => Battle.Troops[0].Cell);
                 Step(() => Check(Fight.SelectedTroop == Battle.Troops[0].Card.Id, "Clicking a piece must select it."));
                 Cell origin = default;
@@ -296,6 +309,11 @@ public partial class SmokeRunner : Node
                 Step(() => Check(Battle.Troops[0].Cell != origin && Battle.Troops[0].MovesMade == 1, "Clicking a marked tile must move the selected troop."));
                 Step(() => Tap(Key.Escape));
                 Step(() => Check(Fight.SelectedTroop is null && _game.TopOverlay is null, "Escape must clear a selection before it pauses."));
+                ClickCell(() => Battle.CommanderCell);
+                Cell hq = default;
+                ClickCell(() => { hq = Battle.CommanderCell; return Battle.CommanderMoves().First(); });
+                Step(() => Check(Battle.CommanderCell != hq && Battle.Phase == Phase.Command && !Battle.CommanderMoveReady,
+                    "HQ can relocate once in the same turn as a recruit deploys and moves."));
                 break;
             case "event": Start(At(Fresh(faction), SiteKind.Contact)); break;
             case "reward":
@@ -333,8 +351,7 @@ public partial class SmokeRunner : Node
                     var battle = Battle;
                     for (int i = 0; i < 80 && battle.Phase != Phase.Defeat; i++)
                     {
-                        battle.BeginMovement();
-                        battle.ResolveTroops();
+                        battle.EndTurn();
                         if (battle.Phase == Phase.Discard) battle.ConfirmDiscard(battle.Hand.Take(battle.RequiredDiscards).ToArray());
                     }
                     _game.Do(_game.Run!.FinishBattle());

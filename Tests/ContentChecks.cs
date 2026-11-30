@@ -14,7 +14,7 @@ internal static class ContentChecks
         string[] problems = Content.Validate().ToArray();
         Check(problems.Length == 0, "Content lint failed: " + string.Join(" | ", problems));
 
-        Equal(59, Content.Cards.Length, "Card count.");
+        Equal(61, Content.Cards.Length, "Card count.");
         Equal(4, Content.Factions.Count, "Faction count.");
         Check(NewCards.All(Content.HasCard) && NewCards.Distinct().Count() == 19, "All nineteen new cards must be registered.");
         Check(Content.Cards.Select(c => c.Id).Distinct().Count() == Content.Cards.Length, "Card ids must be unique.");
@@ -33,7 +33,7 @@ internal static class ContentChecks
             Check(Content.Card(card.Id) == card && Unlocks.Pack(card.Tier).Contains(card), $"Card '{card.Id}' must resolve by id and sit in its tier pack.");
         }
         int shared = Content.Cards.Count(c => c.Faction is null);
-        Equal(16, shared, "Shared card count.");
+        Equal(18, shared, "Shared card count.");
         foreach (var faction in Content.Factions)
         {
             var top = Unlocks.Cards(Unlocks.MaxTier, faction.Id);

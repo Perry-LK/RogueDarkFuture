@@ -171,7 +171,7 @@ public sealed class RunState
         foreach (var _ in squad)
         {
             var options = board.Cells.Where(board.Accessible).Where(c => c.Y < board.Height - 2 &&
-                !positions.Contains(c) && !board.Hazards.ContainsKey(c)).ToArray();
+                !positions.Contains(c) && !board.Hazards.ContainsKey(c) && !board.Features.ContainsKey(c)).ToArray();
             positions.Add(positions.Count == 0 ? anchor : options.OrderBy(c => c.Distance(anchor) + random.NextDouble() * 2).First());
         }
         Battle = new Combat(_deck, _hp, board, squad.Select((definition, i) => new Spawn(definition, positions[i])),

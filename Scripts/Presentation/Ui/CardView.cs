@@ -18,7 +18,7 @@ public static class CardPainter
         canvas.DrawRect(new Rect2(x, y, 3, height), category);
         Emblems.Draw(canvas, Emblems.Of(def.Kind), new Rect2(x + 6, y + 2, 26, 26), category);
         canvas.DrawCircle(new Vector2(x + width - 21, y + 20), 11, unaffordable ? Palette.Line.Darkened(.3f) : Palette.Paper);
-        canvas.Centered(def.Cost.ToString(), x + width - 21, y + 25, 13, unaffordable ? Palette.Muted : Palette.Ink, Palette.Mono);
+        canvas.Centered(def.Effect == EffectKind.Deploy && def.Piece is null ? "1+" : def.Cost.ToString(), x + width - 21, y + 25, 13, unaffordable ? Palette.Muted : Palette.Ink, Palette.Mono);
         canvas.Paragraph(card.Name, x + 13, y + 50, width - 25, width < 160 ? 16 : 19, Palette.Paper, 2, Palette.Bold);
         Emblems.Draw(canvas, Emblems.Of(def), new Rect2(x + width - 72, y + 80, 66, 66), new Color(category, .16f));
         canvas.Rule(x + 13, y + 81, width - 26, category.Darkened(.5f));

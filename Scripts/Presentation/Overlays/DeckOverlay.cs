@@ -23,7 +23,8 @@ public partial class DeckOverlay : Overlay
     {
         var battle = Run.Battle;
         if (battle is null) _tab = 0;
-        IEnumerable<Card> cards = Zones[_tab].Zone is { } zone && battle is not null
+        IEnumerable<Card> cards = Zones[_tab].Zone == Zone.Unavailable && battle is not null ? battle.Fallen :
+            Zones[_tab].Zone is { } zone && battle is not null
             ? battle.Zones.Where(pair => pair.Value == zone).Select(pair => battle.GetCard(pair.Key))
             : Run.Deck;
         var ordered = cards.OrderBy(c => c.Definition.Kind).ThenBy(c => c.Definition.Name).ThenBy(c => c.Id).ToArray();

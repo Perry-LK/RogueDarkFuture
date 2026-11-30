@@ -13,7 +13,7 @@ public enum EffectKind
     Advance, Overwatch, RecoverSupply, Amplify, SupplyUse, Purge, Siege,
     HitRun, ShieldWall, Suppress, Recall, Kettle, Barrage, Overclock, Spread, Blackout,
     Shakedown, Hush, Smuggle, Contract, Liquidate,
-    Flare, HoldLine, Crash, Favour
+    Flare, HoldLine, Crash, Favour, FireRelay, ShieldRelay
 }
 
 public enum EnemyActionKind { Attack, Reinforce, Lockdown, Rest, Mark, Command, Summon, Hazard, Push, Repair }

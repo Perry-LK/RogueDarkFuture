@@ -7,17 +7,24 @@ public partial class GuideOverlay : Overlay
 {
     private static readonly (string Tab, string Title, string Text)[] Pages =
     [
-        ("THE ROUND", "Build the connection. Then commit.",
-            "1  CARDS — Draw 5 and spend 3 AP. Deploy troops, play actions, use supplies and your leader ability.\n" +
-            "2  ORDERS — Move each troop by its own rule, or hold.\n" +
-            "3  ATTACK — Every troop automatically hits every enemy in its pattern.\n" +
-            "4  CLEANUP — Discard 2 cards. The rest stay in your hand (limit 9).\n" +
-            "5  ENEMIES — Their plans were committed at round start and now resolve in order.\n\n" +
-            "Enemy movement and targets never change mid-round. Block a destination, jam a unit or kill it first and that part of the plan simply fails."),
-        ("PROTECTION", "Two different things to protect.",
-            "Every enemy attack damages organisation HP, wherever your troops are. Troops standing in the attack's pattern take the same hit separately.\n\n" +
+        ("THE ROUND", "Take command.",
+            "COMMAND — Draw 5 and spend 3 AP. Mix cards, supplies, your leader ability and field orders in any sequence. Each piece gets one move and one attack. Cards can grant extra moves or immediate attacks.\n\n" +
+            "DEPLOY — Choose an order, a waiting recruit, then a free tile in the friendly zone. Pay the recruit's listed AP. A veteran contributes a Forward Deploy order: any recruit can land one row farther out.\n\n" +
+            "FIRE — Select a troop and click an enemy in its pattern to fire on all covered targets. HQ instead takes one aimed shot. End Turn gives up unused orders. Discard up to 2 as prompted; other cards stay.\n\n" +
+            "ENEMIES — Each attempts its committed move and routine action. Deny the landing tile, leave the firing lane or jam the attacker."),
+        ("PROTECTION", "Protect your commander's position.",
+            "HQ is your leader on the field. Its HP is organisation HP. Enemies advance on HQ unless a deployed troop threatens them. An enemy shot only damages HQ if its committed firing pattern actually reaches the commander's tile.\n\n" +
             "Organisation block and troop block are separate pools and both expire after the enemy phase. Enemy guard stays until it is broken, up to a maximum of 12.\n\n" +
-            "Organisation HP carries through the whole run. Troops return at full strength in the next fight, even if they fell."),
+            "Use ramps to claim a perch: ranged attacks gain +2 per level above the target. Solid walls and destructible cover interrupt fire. Install Fire Control or Aegis relays in safe places for team-wide bonuses until enemy fire or entry disrupts them.\n\n" +
+            "Organisation HP carries through the run. Troops return at full strength next fight."),
+        ("TERRAIN", "The ground is a weapon.",
+            "FUEL CELLS — fragile cover. Destroy one and it hits everything within one cell, friend or foe, and sets off the fuel cell next to it. " +
+            "Enemy volleys set them off too: leave hostiles standing beside one, never your own line.\n\n" +
+            "LEDGES — a push or pull that sends a piece off high ground is a fall: 3 damage per level, ignoring guard. Riot Drivers will do it to you. " +
+            "A shove uphill is simply blocked.\n\n" +
+            "SUPPLY CACHE — the first friendly piece to step on it gains 1 AP and draws a card. A hostile that gets there first removes it.\n\n" +
+            "UPLINK — while your commander or a troop stands on the tower, every enemy plan is revealed. It sits on the best perch on the map.\n\n" +
+            "Select a piece and hover a tile to see the path, the climb, and who it could fire on from there. Hover a fuel cell to see its blast."),
         ("COMBINATIONS", "Connections, not just troops.",
             "Colour and sound appear only when a combination removes enemy HP.\n\n" +
             "GHOST SIGNAL — intel active + a Marksman's attack: +3.\n" +
@@ -27,6 +34,7 @@ public partial class GuideOverlay : Overlay
             "MELTDOWN — Detonate consumes corrosion for twice its stacks.\n" +
             "DEAD END — push, pull or bait an enemy onto a trap or mine.\n" +
             "UNITED FRONT / HOLD FAST — rallied formations and troops that hold their ground.\n" +
+            "BLAST RADIUS — an enemy caught by a fuel cell. LONG DROP — an enemy shoved off a ledge.\n" +
             "OVERCLOCK, HOTWIRED, PAYDAY, FIRE SUPPORT — faction specialities. Different combinations stack."),
         ("OPERATIONS", "Take the district block by block.",
             "Each district is a board of operations. You start at the foothold column and may run any open operation next to territory you have secured. Reach the far side to assault the headquarters.\n\n" +
@@ -44,7 +52,7 @@ public partial class GuideOverlay : Overlay
             "ARROWS + ENTER  board cursor         TAB  move between buttons\n" +
             "ESC / RIGHT CLICK  cancel, then pause\n" +
             "H  this guide                        M  mute\n\n" +
-            "Click a troop during orders to see its legal moves and attack pattern; click it again to hold. Hover any enemy to read its role and, when observed, its exact plan.")
+            "V  toggle the flat tactical map to select any obscured tile. Click HQ or a troop for moves and targets. Inspect a hostile to read its role and, when observed, its exact plan.")
     ];
 
     private int _page;

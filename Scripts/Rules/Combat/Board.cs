@@ -30,11 +30,17 @@ public sealed class Board
     public Dictionary<Cell, int> Elevation { get; } = [];
     public HashSet<(Cell From, Cell To)> Ramps { get; } = [];
     public Dictionary<Cell, int> Hazards { get; } = [];
+    /// <summary>Fuel cells: fragile cover that detonates for this much damage within one cell when destroyed.</summary>
+    public Dictionary<Cell, int> Volatile { get; } = [];
+    public Dictionary<Cell, FeatureKind> Features { get; } = [];
     public int EnemyCapacity { get; private set; } = 6;
+    public static bool InBlast(Cell centre, Cell cell) => Math.Max(Math.Abs(cell.X - centre.X), Math.Abs(cell.Y - centre.Y)) <= 1;
     public int Level(Cell cell) => Elevation.GetValueOrDefault(cell);
     public bool Accessible(Cell cell) => Cells.Contains(cell) && !Terrain.Contains(cell) && !Walls.Contains(cell) && !Cover.ContainsKey(cell);
     public bool CanTraverse(Cell from, Cell to, bool leap = false) => Cells.Contains(from) && Cells.Contains(to) &&
         (Level(from) == Level(to) || Math.Abs(Level(from) - Level(to)) == 1 && (leap || Ramps.Contains((from, to))));
+    public bool CanMove(PieceDef piece, Cell from, Cell to) =>
+        (Patterns.Moves(piece.Move, from, to) || Ramps.Contains((from, to))) && CanTraverse(from, to, piece.Leap);
 
     public void AddRamp(Cell a, Cell b)
     {
@@ -92,24 +98,17 @@ public sealed class Board
             var cell = new Cell(x, y);
             board.Cells.Add(cell);
             if (y >= board.Height - 2) board.Deployment.Add(cell);
-            bool raised = act switch
-            {
-                1 => false,
-                2 => x > middle && y < board.Height - 2,
-                3 => x < middle && y < board.Height - 2,
-                4 => y < 3,
-                _ => (x <= 2 || x >= board.Width - 3) && y < 4
-            };
-            if (raised && !board.Deployment.Contains(cell)) board.Elevation[cell] = 1;
+            int flank = (seed & 1) == 0 ? x : board.Width - 1 - x;
+            if (flank < middle && y >= 1 && y <= board.Height - 2)
+                board.Elevation[cell] = flank < middle - 1 && y >= 2 && y <= board.Height - 3 ? 2 : 1;
+            else if (act >= 3 && flank > middle && y < 3) board.Elevation[cell] = 1;
         }
-        if (act > 1)
+        foreach (var cell in board.Cells)
+        foreach (var next in new[] { cell with { X = cell.X + 1 }, cell with { Y = cell.Y + 1 } })
         {
-            foreach (var cell in board.Cells)
-            foreach (var next in new[] { cell with { X = cell.X + 1 }, cell with { Y = cell.Y + 1 } })
-                if (board.Cells.Contains(next) && board.Level(cell) != board.Level(next) &&
-                    (cell.X == next.X ? cell.X == 1 || cell.X == middle || cell.X == board.Width - 2 :
-                        cell.Y == 1 || cell.Y == board.Height - 3))
-                    board.AddRamp(cell, next);
+            if (board.Cells.Contains(next) && Math.Abs(board.Level(cell) - board.Level(next)) == 1 &&
+                (cell.X == next.X ? cell.X % 2 == 1 : cell.Y % 2 == 0))
+                board.AddRamp(cell, next);
         }
         var candidates = board.Cells.Where(c => !board.Deployment.Contains(c) && c.X != middle &&
             !board.Ramps.Any(r => r.From == c || r.To == c)).OrderBy(_ => random.Next()).ToArray();
@@ -130,6 +129,26 @@ public sealed class Board
         if (depth > 0 || act > 1)
             foreach (var cell in candidates.Where(board.Accessible).Where(c => !board.Ramps.Any(r => r.From == c)).Take(Math.Min(3, act)))
                 board.Hazards.Add(cell, act >= 4 ? 3 : 2);
+
+        var open = candidates.Where(c => board.Accessible(c) && !board.Hazards.ContainsKey(c)).ToList();
+        int cells = 0;
+        foreach (var cell in open.Where(c => c.Y >= 1).ToArray())
+        {
+            if (cells >= (act >= 3 ? 3 : 2)) break;
+            board.Cover.Add(cell, 2);
+            if (!board.Connected()) { board.Cover.Remove(cell); continue; }
+            board.Volatile.Add(cell, 5 + (act + 1) / 2);
+            open.Remove(cell);
+            cells++;
+        }
+        // The uplink sits on the best perch; caches lie in contested ground between the lines.
+        if (open.OrderByDescending(board.Level).Select(c => (Cell?)c).FirstOrDefault() is { } perch)
+        {
+            board.Features.Add(perch, FeatureKind.Uplink);
+            open.Remove(perch);
+        }
+        foreach (var cell in open.Where(c => c.Y >= 2).Take(act >= 3 ? 2 : 1))
+            board.Features.Add(cell, FeatureKind.Cache);
         return board;
     }
 }

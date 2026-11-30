@@ -7,18 +7,20 @@ internal static class ExpansionChecks
     {
         var walker = new EnemyDef("walk", "Walker", 100, [new(EnemyActionKind.Attack, 4, AttackPattern.Cross, "Fire")],
             Movement: EnemyMove.Step);
-        var battle = Fight(Deck("runner", "barricade", "recon"), [new Spawn(walker, new Cell(3, 1))]);
+        var battle = Fight(Deck("runner", "barricade", "recon"), [new Spawn(walker, new Cell(3, 2))]);
         var enemy = battle.Enemies.Single();
         var plan = enemy.Plan;
         Check(plan.destination.Distance(enemy.Cell) == 1, "Enemy must make a piece-legal move.");
         Play(battle, "runner", new Cell(2, 4));
         Check(enemy.Plan == plan, "Deployment must not silently change committed enemy plans.");
+        Equal(4, battle.RawThreat, "The committed advance puts HQ within range.");
         Play(battle, "barricade", plan.destination);
+        Equal(0, battle.RawThreat, "Denying the firing position takes HQ out of range.");
         Play(battle, "recon");
         Check(battle.GetIntent(enemy).MoveTo == plan.destination, "Recon must reveal the committed destination.");
         End(battle);
         Check(enemy.Cell == plan.spawnCell, "A denied destination must hold, not retarget.");
-        Check(battle.OrganisationHp == 52, "A blocked move cannot remove organisation attack damage.");
+        Equal(56, battle.OrganisationHp, "No firing lane means no commander damage.");
     }
 
     public static void EnemyCombos()
@@ -39,8 +41,8 @@ internal static class ExpansionChecks
             b.Troops[0].MarkTurns = 2;
             if (jam) Play(b, "jam", b.Enemies[0].Cell);
             End(b);
-            Check(b.OrganisationHp == (jam ? 51 : 48), "Spotter precision must add three only while its source is active.");
-            Check(b.EnemyComboHits == (jam ? 0 : 2), "Enemy combo must produce positive-damage events for its actual recipients.");
+            Check(b.Troops[0].Hp == (jam ? 6 : 3) && b.OrganisationHp == 56, "Precision hits the marked troop, not a commander outside the column.");
+            Check(b.EnemyComboHits == (jam ? 0 : 1), "Enemy combo must produce positive-damage events for its actual recipients.");
         }
     }
 
@@ -64,7 +66,7 @@ internal static class ExpansionChecks
     {
         var officer = Content.Commander with { Movement = EnemyMove.Hold };
         var shooter = new EnemyDef("shooter", "Shooter", 100, [new(EnemyActionKind.Attack, 4, AttackPattern.Column, "Fire")]);
-        var battle = Fight(Deck("recon"), [new Spawn(officer, new Cell(3, 1)), new Spawn(shooter, new Cell(2, 1))]);
+        var battle = Fight(Deck("recon"), [new Spawn(officer, new Cell(2, 1)), new Spawn(shooter, new Cell(3, 1))]);
         Play(battle, "recon");
         Check(battle.GetIntent(battle.Enemies[1]).Power == 6,
             "Recon must forecast a command that will resolve before this attack.");
@@ -78,7 +80,7 @@ internal static class ExpansionChecks
         b.Enemies[0].Plan = new EnemyPlan(new Cell(4, 1), new Cell(4, 1), new Cell(2, 5), new Cell(2, 5));
         b.Enemies[1].Plan = new EnemyPlan(new Cell(2, 3), new Cell(2, 3), new Cell(2, 4), new Cell(2, 5));
         End(b);
-        Check(b.OrganisationHp == 52, "Only the push attack, not hazard placement, damages the organisation.");
+        Check(b.OrganisationHp == 56, "Neither the off-target push nor hazard placement hits HQ.");
         Check(b.Troops.Single().Cell == new Cell(2, 5) && b.Troops[0].Hp == 4,
             "Pushing onto a live hazard applies independent attack and hazard damage once.");
         Check(b.Troops[0].MovesLeft == 0 && b.EnemyComboHits == 1, "Hazard must root for the next troop turn and emit containment.");
@@ -113,8 +115,8 @@ internal static class ExpansionChecks
         Play(preview, "mark", new Cell(2, 1));
         Play(preview, "recon");
         int damage = preview.PreviewAttack(preview.Troops[0], preview.Enemies[0]).Damage;
-        Ok(preview.BeginMovement());
-        Ok(preview.ResolveTroops());
+
+        FireTeam(preview);
         Check(preview.Impacts.Single().Damage == damage && damage == 10, "Marked troop preview and actual damage must agree without doubling the mark.");
     }
 
@@ -147,7 +149,7 @@ internal static class ExpansionChecks
     /// <summary>Every card, supply and leader ability resolves through the one effect table and prints real numbers.</summary>
     public static void CardPool()
     {
-        Equal(59, Content.Cards.Length, "The card pool changed size; update this check and the content lint.");
+        Equal(61, Content.Cards.Length, "The card pool changed size; update this check and the content lint.");
         var resolved = new HashSet<EffectKind>();
         foreach (var definition in Content.Cards)
         foreach (bool upgrade in new[] { false, true })
@@ -157,13 +159,13 @@ internal static class ExpansionChecks
             if (definition.Effect == EffectKind.Recall) board.Hazards[new Cell(2, 4)] = 99;
             Card[] cards = [new(1, Content.Card("runner")), new(2, definition, upgrade)];
             var battle = Fight(cards, supplies: ["charge"], stats: Sheet(new StatMod(Stat.FirstRoundAp, 1)), board: board);
-            Ok(battle.Play(1, new Cell(2, 4)));
+            Ok(battle.Play(1, new Cell(2, 4), 1));
             if (definition.Effect == EffectKind.Recall) Check(battle.Troops.Count == 0, "The hazard must defeat the Runner.");
             else battle.Troops[0].Hp = 5;
             if (definition.Effect == EffectKind.RecoverSupply) Ok(battle.UseSupply(0, new Cell(2, 1)));
             Cell? target = definition.Target == TargetKind.None ? null
                 : battle.CardTargets(2).OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
-            var result = battle.Play(2, target);
+            var result = battle.Play(2, target, definition.Piece.HasValue ? 2 : null);
             Check(result.Ok, $"{definition.Id}{(upgrade ? " +" : "")} must have a legal resolution: {result.Message}");
             battle.AssertConservation();
             resolved.Add(definition.Effect);
@@ -191,7 +193,7 @@ internal static class ExpansionChecks
         foreach (bool amplified in new[] { false, true })
         {
             var battle = Fight(Deck("runner", "amplify"), supplies: [supply.Id]);
-            Ok(battle.Play(1, new Cell(2, 4)));
+            Ok(battle.Play(1, new Cell(2, 4), 1));
             battle.Troops[0].Hp = 5;
             if (amplified) Ok(battle.Play(2));
             Cell? target = supply.Target == TargetKind.None ? null
@@ -206,7 +208,7 @@ internal static class ExpansionChecks
         {
             var ability = faction.Leader.Ability;
             var battle = Fight(Deck("runner", "network", "network"), supplies: ["charge"], ability: ability);
-            Ok(battle.Play(1, new Cell(2, 4)));
+            Ok(battle.Play(1, new Cell(2, 4), 1));
             Cell? target = ability.Target == TargetKind.None ? null
                 : battle.AbilityTargets().OrderBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).First();
             var result = battle.UseAbility(target);

@@ -12,7 +12,7 @@ public static partial class Content
             [new(Stat.StartFunds, 35), new(Stat.VictoryFunds, 4), new(Stat.SupplySlots, 1)],
             new AbilityDef("Call in a Favour", "Gain 1 AP, 1 extra supply use this round, and draw a card.",
                 TargetKind.None, EffectKind.Favour, 1, Cooldown: 3)),
-        StarterDeck: ["bruiser", "bruiser", "shakedown", "shakedown", "pulse", "network", "network", "network", "hush", "smuggle"],
+        StarterDeck: ["bruiser", "fixer", "shakedown", "shakedown", "pulse", "network", "network", "shield-relay", "hush", "smuggle"],
         StarterSupplies: ["shield", "charge"],
         Cards:
         [
@@ -23,7 +23,7 @@ public static partial class Content
                 "Gain {p} organisation block. Draw a card.", "Protection that keeps the hand moving.", 5, 3),
             new("smuggle", "Smuggled Crate", CardKind.Action, 1, TargetKind.None, EffectKind.Smuggle,
                 "Gain a random supply if a belt slot is free. Gain {p} organisation block.", "Stock the belt mid-fight.", 3, 3, Exhaust: true),
-            TroopCard("fixer", PieceKind.Fixer, 1, "Keeps the supplies flowing while it stays alive.", 1),
+            TroopCard("fixer", PieceKind.Fixer, 1, "Keeps the supplies flowing while it stays alive."),
             new("amplify", "Hotwired Injector", CardKind.Action, 0, TargetKind.None, EffectKind.Amplify,
                 "Amplify the next supply by {p} potency. Damage, block, healing and corrosion gain the full bonus; AP half, jam and intel one quarter (rounded down).",
                 "HOTWIRED / Amplify then use a supply", 4, Exhaust: true, Tier: 1),

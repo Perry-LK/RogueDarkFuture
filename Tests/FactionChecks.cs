@@ -110,9 +110,8 @@ internal static class FactionChecks
             End(battle);
         }
         Check(battle.AbilityReady && battle.AbilityCooldown == 0, $"The ability must be ready again after {rounds} rounds.");
-        Ok(battle.BeginMovement());
-        Check(!battle.UseAbility(target).Ok, "Abilities are only usable during card play, not during orders.");
-        Ok(battle.ResolveTroops());
+
+        Ok(battle.EndTurn());
         Check(!battle.UseAbility(target).Ok && battle.AbilityReady, "A use rejected outside the card phase must not start the cooldown.");
         End(battle);
         Ok(battle.UseAbility(target));
@@ -151,12 +150,12 @@ internal static class FactionChecks
         Check(hold.AbilityTargets().Count == 0, "Hold the Line needs no target.");
         Ok(hold.UseAbility());
         Check(hold.Troops.All(t => t.Block == 4) && hold.OrganisationBlock == 0 && hold.Ap == 1, "Hold the Line shields troops only, for free.");
-        Ok(hold.BeginMovement());
+
         Ok(hold.Move(hold.Troops[1].Card.Id, new Cell(4, 3)));
         var held = hold.PreviewAttack(hold.Troops[0], hold.Enemies[0]);
         Check(held.Damage == 5 && held.Combos.SequenceEqual(new[] { "HOLD FAST" }), "A troop that holds gains +2 attack.");
         Equal(3, hold.PreviewAttack(hold.Troops[1], hold.Enemies[1]).Damage, "A troop that moved keeps only its block.");
-        Ok(hold.ResolveTroops());
+        FireTeam(hold);
         Check(hold.Enemies[0].Hp == 95 && hold.Enemies[1].Hp == 97, "Hold the Line damage must match its preview.");
         End(hold);
         Check(hold.Troops.All(t => t.Block == 0 && t.HoldBonus == 0), "The bonus and the block last one round.");
@@ -169,7 +168,7 @@ internal static class FactionChecks
         Check(hold.Troops.All(t => t.Block == 4 && t.HoldBonus == 2), "The second use applies in full.");
 
         // System Crash: jam for one enemy phase and 2 corrosion.
-        var crash = Fight(Copies("network", 10), [new Spawn(Attacker(6), new Cell(2, 1)), new Spawn(Attacker(1), new Cell(4, 1))],
+        var crash = Fight(Copies("network", 10), [new Spawn(Attacker(6), new Cell(3, 3)), new Spawn(Attacker(1), new Cell(4, 5))],
             ability: Ability(FactionId.Collective));
         var jammed = crash.Enemies[0];
         Check(!crash.UseAbility().Ok && !crash.UseAbility(new Cell(0, 2)).Ok && crash.AbilityReady, "System Crash needs an enemy target.");

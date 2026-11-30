@@ -11,7 +11,7 @@ internal static class CardChecks
     {
         Check(Content.Pieces[PieceKind.Trooper] is { Hp: 13, Damage: 3, Move: MoveRule.Step, Attack: AttackPattern.Forward, Range: 2, Ranged: true, Leap: false, Moves: 1, Aura: Aura.None, HitCorrosion: 0 },
             "Trooper definition.");
-        Check(Content.Pieces[PieceKind.Drone] is { Hp: 6, Damage: 2, Move: MoveRule.King, Attack: AttackPattern.Cross, Range: 1, Ranged: false, Leap: true, Moves: 2, Aura: Aura.None, HitCorrosion: 1 },
+        Check(Content.Pieces[PieceKind.Drone] is { Hp: 6, Damage: 2, Move: MoveRule.King, Attack: AttackPattern.Cross, Range: 1, Ranged: false, Leap: true, Moves: 1, Aura: Aura.None, HitCorrosion: 1 },
             "Strike Drone definition.");
         Check(Content.Pieces[PieceKind.Operator] is { Hp: 9, Damage: 2, Move: MoveRule.Step, Attack: AttackPattern.Cross, Range: 2, Ranged: true, Leap: false, Moves: 1, Aura: Aura.Corrode },
             "Operator definition.");
@@ -37,23 +37,22 @@ internal static class CardChecks
         End(b);
         Check(b.Enemies.Select(e => e.Hp).SequenceEqual([97, 100, 100, 100]), "Only the enemy within two cells forward is hit.");
 
-        // Strike Drone: two king moves a round, over ledges, and its hits corrode.
+        // Strike Drone: one king move over ledges, and its hits corrode.
         var ledge = new Board();
         ledge.Elevation[new Cell(3, 3)] = 1;
-        b = Fight(Deck("drone", "runner"), [new Spawn(Rest(), new Cell(4, 2))], board: ledge);
+        b = Fight(Deck("drone", "runner"), [new Spawn(Rest(), new Cell(4, 3))], board: ledge);
         Play(b, "drone", new Cell(2, 4));
         Play(b, "runner", new Cell(3, 4));
         var drone = b.Troops[0];
-        Check(drone.MaxHp == 6 && drone.Damage == 2 && drone.MovesLeft == 2, "A Strike Drone is 6 HP / 2 ATK with two moves.");
-        Ok(b.BeginMovement());
+        Check(drone.MaxHp == 6 && drone.Damage == 2 && drone.MovesLeft == 1, "A Strike Drone is 6 HP / 2 ATK with one move.");
+
         Check(!b.LegalMoves(b.Troops[1]).Contains(new Cell(3, 3)) && b.LegalMoves(drone).Contains(new Cell(3, 3)), "Only the drone ignores the ledge.");
         Ok(b.Move(drone.Card.Id, new Cell(3, 3)));
-        Ok(b.Move(drone.Card.Id, new Cell(4, 3)));
-        Check(drone.MovesLeft == 0 && !b.Move(drone.Card.Id, new Cell(3, 3)).Ok, "A drone moves twice a round, not three times.");
-        Ok(b.ResolveTroops());
+        Check(drone.MovesLeft == 0 && !b.Move(drone.Card.Id, new Cell(2, 4)).Ok, "A drone cannot move twice without a card.");
+        FireTeam(b);
         Check(b.Enemies[0].Hp == 98 && b.Enemies[0].Corrosion == 1, "A drone hit deals 2 and applies 1 corrosion.");
         End(b);
-        Check(b.Enemies[0].Hp == 97 && b.Enemies[0].Corrosion == 0 && drone.MovesLeft == 2, "The corrosion ticks once; the drone's moves refresh.");
+        Check(b.Enemies[0].Hp == 97 && b.Enemies[0].Corrosion == 0 && drone.MovesLeft == 1, "The corrosion ticks once; the drone's move refreshes.");
         var kill = Fight(Deck("drone"), [new Spawn(Rest(2), new Cell(2, 3)), new Spawn(Rest(), new Cell(5, 0))]);
         Play(kill, "drone", new Cell(2, 4));
         End(kill);
@@ -85,8 +84,8 @@ internal static class CardChecks
         // Bruiser: 15 HP / 5 ATK, adjacent orthogonal cells, 2 AP.
         b = Fight([new Card(1, Content.Card("bruiser")), new Card(2, Content.Card("bruiser"), true)],
             [new Spawn(Rest(), new Cell(2, 3)), new Spawn(Rest(), new Cell(3, 3))], stats: Sheet(new StatMod(Stat.FirstRoundAp, 1)));
-        Ok(b.Play(1, new Cell(2, 4)));
-        Ok(b.Play(2, new Cell(4, 4)));
+        Ok(b.Play(1, new Cell(2, 4), 1));
+        Ok(b.Play(2, new Cell(4, 4), 2));
         Check(b.Ap == 0 && b.Troops[0] is { MaxHp: 15, Damage: 5 } && b.Troops[1] is { MaxHp: 17, Damage: 6 }, "Bruisers cost 2 AP; an upgrade adds 2 HP and 1 ATK.");
         End(b);
         Check(b.Enemies[0].Hp == 95 && b.Enemies[1].Hp == 100, "A Bruiser reaches adjacent orthogonal cells only.");
@@ -94,7 +93,7 @@ internal static class CardChecks
         foreach (var (id, parts) in new (string, string[])[]
         {
             ("trooper", ["Deploy 13 HP / 3 ATK", "1 orthogonal cell", "2 cells forward"]),
-            ("drone", ["Deploy 6 HP / 2 ATK", "2 moves of 1 cell in any direction, ignoring ledges", "Hits apply 1 corrosion."]),
+            ("drone", ["Deploy 6 HP / 2 ATK", "1 cell in any direction, ignoring ledges", "Hits apply 1 corrosion."]),
             ("operator", ["Deploy 9 HP / 2 ATK", "2 cells in each orthogonal direction", "Enemies within 2 cells gain 1 corrosion at round start."]),
             ("bruiser", ["Deploy 15 HP / 5 ATK", "Adjacent orthogonal cells"]),
             ("fixer", ["Deploy 9 HP / 2 ATK", "+1 supply use each round while deployed."])
@@ -108,28 +107,28 @@ internal static class CardChecks
     public static void Cards()
     {
         // Suppressing Fire: 3 damage; the target's attacks deal 3 less for exactly one enemy phase, forecast included.
-        var b = Fight([new Card(1, Content.Card("suppress")), new Card(2, Content.Card("recon"), true)], [new Spawn(Attacker(6), new Cell(2, 1))]);
+        var b = Fight([new Card(1, Content.Card("suppress")), new Card(2, Content.Card("recon"), true)], [new Spawn(Attacker(6), new Cell(3, 3))]);
         var enemy = b.Enemies[0];
         Play(b, "recon");
         Equal(6, b.GetIntent(enemy).Power ?? -1, "Forecast before suppression.");
         Play(b, "suppress", enemy.Cell);
-        Check(enemy.Hp == 97 && b.GetIntent(enemy).Power == 3 && b.RawThreat == 3 && b.GetIntent(enemy).Detail.Contains("3 organisation damage"),
+        Check(enemy.Hp == 97 && b.GetIntent(enemy).Power == 3 && b.RawThreat == 3 && b.GetIntent(enemy).Detail.Contains("commander in firing lane"),
             "Suppression deals 3 and lowers the forecast by 3.");
         End(b);
         Check(b.OrganisationHp == 53 && enemy.Suppressed == 0, "The suppressed attack deals 6 - 3.");
         Equal(6, b.GetIntent(enemy).Power ?? -1, "The forecast recovers next round.");
         End(b);
         Equal(47, b.OrganisationHp, "Suppression lasts exactly one enemy phase.");
-        b = Fight(Deck("suppress"), [new Spawn(Attacker(2), new Cell(2, 1))]);
-        Play(b, "suppress", new Cell(2, 1));
+        b = Fight(Deck("suppress"), [new Spawn(Attacker(2), new Cell(3, 3))]);
+        Play(b, "suppress", b.Enemies[0].Cell);
         End(b);
         Equal(56, b.OrganisationHp, "A suppressed attack cannot go below zero.");
 
         // Second Wave: the last defeated troop card returns to hand; card zones stay conserved.
-        b = Fight(Deck("runner", "runner", "recall", "recall"), [new Spawn(Attacker(20), new Cell(3, 3))]);
+        b = Fight(Deck("runner", "runner", "recall", "recall"), [new Spawn(Attacker(20), new Cell(3, 4))]);
         Check(!b.Play(InHand(b, "recall")).Ok && b.Ap == 3 && b.Hand.Count == 4, "With no defeated troop the card is refused and nothing is spent.");
-        Play(b, "runner", new Cell(3, 4));
-        Play(b, "runner", new Cell(3, 5));
+        Play(b, "runner", new Cell(2, 4));
+        Play(b, "runner", new Cell(4, 4));
         int first = b.Troops[0].Card.Id, last = b.Troops[1].Card.Id;
         End(b);
         Check(b.Troops.Count == 0 && b.Zones[first] == Zone.Unavailable && b.Zones[last] == Zone.Unavailable && b.OrganisationHp == 36, "Both Runners fall.");
@@ -141,7 +140,7 @@ internal static class CardChecks
         Check(b.Hand.Contains(first) && b.Zones[first] == Zone.Hand && b.OrganisationBlock == 8 && b.Zones.Values.Count(z => z == Zone.Exhausted) == 2,
             "A second copy returns the troop before it; both copies exhaust.");
         b.AssertConservation();
-        Ok(b.Play(last, new Cell(2, 4)));
+        Ok(b.Play(last, new Cell(2, 4), last));
         Check(b.Troops.Single().Hp == 11 && b.Ap == 0, "The returned troop redeploys at full strength for its normal cost.");
         b.AssertConservation();
 
@@ -157,7 +156,7 @@ internal static class CardChecks
             "Kettle hits and roots enemies within 1 cell only.");
         Check(b.GetIntent(mover).Detail.EndsWith("move blocked") && b.GetIntent(mover).Power == 4, "The forecast shows the blocked move, not a blocked attack.");
         End(b);
-        Check(mover.Cell == plan.spawnCell && b.OrganisationHp == 52 && mover.Rooted == 0, "A kettled enemy stays put but still attacks.");
+        Check(mover.Cell == plan.spawnCell && b.OrganisationHp == 56 && mover.Rooted == 0, "A kettled enemy stays put and cannot reach HQ.");
         var next = mover.Plan.destination;
         End(b);
         Check(mover.Cell == next && next != plan.spawnCell, "The root lasts one enemy phase.");
@@ -185,7 +184,7 @@ internal static class CardChecks
         Check(b.Enemies.Select(e => e.Corrosion).SequenceEqual([3, 3, 3]), "Upgraded Contagion reaches three cells.");
 
         // Blackout: every enemy is jammed for one phase and gains 1 corrosion.
-        b = Fight(Deck("blackout", "network", "network"), [new Spawn(Attacker(6), new Cell(2, 1)), new Spawn(Attacker(5), new Cell(4, 1))]);
+        b = Fight(Deck("blackout", "network", "network"), [new Spawn(Attacker(6), new Cell(3, 3)), new Spawn(Attacker(5), new Cell(4, 5))]);
         Play(b, "blackout");
         Check(b.Ap == 0 && b.Enemies.All(e => e.Jammed == 1 && e.Corrosion == 1) && b.RawThreat == 0 && b.Zones.Values.Count(z => z == Zone.Exhausted) == 1,
             "Blackout costs 3 AP, jams and corrodes every enemy, and exhausts.");
@@ -252,11 +251,11 @@ internal static class CardChecks
         Play(b, "runner", new Cell(2, 4));
         Play(b, "hitrun", new Cell(2, 4));
         Check(b.Enemies[0].Hp == 95 && b.Troops[0].MovesLeft == 2 && !b.Troops[0].Marched, "Hit and Run strikes for 3 + 2 and grants a move.");
-        Ok(b.BeginMovement());
+
         Ok(b.Move(1, new Cell(3, 4)));
         Ok(b.Move(1, new Cell(3, 3)));
         Check(!b.Move(1, new Cell(3, 2)).Ok && Preview(b).Damage == 3, "Exactly one extra move, and no Momentum without a march.");
-        Ok(b.ResolveTroops());
+        FireTeam(b);
         Equal(92, b.Enemies[0].Hp, "The troop attacks again during orders.");
 
         // Decisive Push: every troop attacks now at +1 and again during orders.
@@ -295,8 +294,8 @@ internal static class CardChecks
         var doomed = lost.Battle!;
         foreach (var enemy in doomed.Enemies) enemy.Hp = 100;
         doomed.Enemies[0].Hp = 1;
-        for (int round = 0; round < 6 && doomed.Phase == Phase.Cards && doomed.Hand.All(id => doomed.GetCard(id).Definition.Id != "shakedown"); round++) End(doomed);
-        if (doomed.Phase == Phase.Cards) Play(doomed, "shakedown", doomed.Enemies[0].Cell);
+        for (int round = 0; round < 6 && doomed.Phase == Phase.Command && doomed.Hand.All(id => doomed.GetCard(id).Definition.Id != "shakedown"); round++) End(doomed);
+        if (doomed.Phase == Phase.Command) Play(doomed, "shakedown", doomed.Enemies[0].Cell);
         while (doomed.Phase != Phase.Defeat) End(doomed);
         funds = lost.Funds;
         Ok(lost.FinishBattle());

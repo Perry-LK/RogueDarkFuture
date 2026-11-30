@@ -15,7 +15,7 @@ internal static class DoctrineChecks
         Check(b.Ap == 4 && b.Hand.Count == 4 - 2 + 4, "Mobilise gives 4 AP and 4 draws in every later round.");
 
         // Deep Cover: 8 block at the start of the fight, 2 more every round (the first included).
-        b = Fight(Copies("network", 8), [new Spawn(Attacker(6), new Cell(2, 1))], stats: Doctrine("bunker"));
+        b = Fight(Copies("network", 8), [new Spawn(Attacker(6), new Cell(3, 3))], stats: Doctrine("bunker"));
         Equal(10, b.OrganisationBlock, "Deep Cover opening block.");
         End(b);
         Check(b.OrganisationHp == 56 && b.OrganisationBlock == 2, "Opening block absorbs the first attack; later rounds start with 2.");
@@ -38,12 +38,12 @@ internal static class DoctrineChecks
         // Skirmish Doctrine: +2 after moving, -1 after holding.
         b = Fight(Deck("runner"), [new Spawn(Rest(), new Cell(3, 3))], stats: Doctrine("skirmishers"));
         Play(b, "runner", new Cell(2, 4));
-        Ok(b.BeginMovement());
+
         Ok(b.Move(1, new Cell(3, 4)));
         Equal(5, Preview(b), "A Runner that moved deals 3 + 2.");
         End(b);
         Equal(95, b.Enemies[0].Hp, "Moved damage.");
-        Ok(b.BeginMovement());
+
         Equal(2, Preview(b), "A Runner that held deals 3 - 1.");
         End(b);
         Equal(93, b.Enemies[0].Hp, "Held damage.");
@@ -103,9 +103,9 @@ internal static class DoctrineChecks
         // Dark Net: jams last one phase longer, opening intel.
         foreach (bool darknet in new[] { false, true })
         {
-            b = Fight(Deck("jam", "network", "network"), [new Spawn(Attacker(6), new Cell(2, 1))], stats: darknet ? Doctrine("darknet") : null);
+            b = Fight(Deck("jam", "network", "network"), [new Spawn(Attacker(6), new Cell(3, 3))], stats: darknet ? Doctrine("darknet") : null);
             Equal(darknet ? 1 : 0, b.IntelRounds, "Dark Net opening intel.");
-            Play(b, "jam", new Cell(2, 1));
+            Play(b, "jam", b.Enemies[0].Cell);
             Equal(darknet ? 2 : 1, b.Enemies[0].Jammed, "Jam duration.");
             End(b);
             Equal(56, b.OrganisationHp, "A jammed enemy does not attack.");
@@ -174,12 +174,11 @@ internal static class DoctrineChecks
             Ok(run.StartAct(2));
             Ok(run.Enter(run.Available[0]));
             var fight = run.Battle!;
-            foreach (int id in fight.Hand.Where(id => fight.GetCard(id).Definition.Kind == CardKind.Troop).Take(1).ToArray())
-            {
-                Ok(fight.Play(id, fight.CardTargets(id).OrderBy(c => c.Y).ThenBy(c => c.X).First()));
-                Equal(Content.Pieces[fight.Troops[0].Kind].Hp + 2 + (fight.GetCard(id).Upgraded ? 2 : 0), fight.Troops[0].MaxHp,
-                    "Run stats reach the encounter.");
-            }
+            int order = fight.Hand.First(id => fight.GetCard(id).Definition.Effect == EffectKind.Deploy);
+            var recruit = fight.Reserve[0];
+            Ok(fight.Play(order, fight.CardTargets(order).OrderBy(c => c.Y).ThenBy(c => c.X).First(), recruit.Id));
+            Equal(Content.Pieces[fight.Troops[0].Kind].Hp + 2 + (recruit.Upgraded ? 2 : 0), fight.Troops[0].MaxHp,
+                "Run stats reach the encounter.");
 
             // Owned doctrines never return; a faction doctrine leads whenever one remains.
             var owned = RunState.Restore(adopted with { Screen = RunScreen.Doctrine });

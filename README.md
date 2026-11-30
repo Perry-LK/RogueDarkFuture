@@ -2,7 +2,7 @@
 
 A playable desktop tactical deckbuilding roguelike built in **Godot 4.7.2 .NET / C#**.
 
-Charcoal concrete, worn ivory typography and layered 2.5D pieces. Dossier cards use muted **olive troops, rust actions, blue block and purple board effects**. The game stays desaturated until a combination connects; only then do cyan/amber impacts and synthesized sound appear. No external art or audio.
+Charcoal concrete, worn ivory typography and layered 2.5D pieces. Dossier cards use muted **olive troops, rust actions, blue block and purple board effects**. Ordinary fire is restrained: ivory tracers, sparks and quiet foley. Cyan and amber, the camera kick and the loud synthesized hit are kept for combinations and detonating fuel cells. No external art or audio.
 
 Four factions want the same city. Pick a leader, take five districts block by block, and break Central Command.
 
@@ -27,16 +27,39 @@ Import [project.godot](project.godot) in the Godot .NET project manager and pres
 
 **New run** opens the leader select. Choose a leader, enter the Outer Blocks, pick an open operation on the district board and begin it. The in-game **Field guide** (H) explains the rules.
 
+### Commanding a battle
+
+Your leader starts at **HQ**, in the center of the friendly line. Its health **is** organisation HP. A hostile plans a route to fire on HQ unless one of your troops threatens it. Move HQ out of the committed pattern, block the approach, or break the firing lane to avoid the hit.
+
+There is **one command turn**. Play cards, use your leader ability, move and fire in any order. Each deployed character gets one basic move and one attack, even on arrival. Troops fire their whole pattern; HQ can relocate one orthogonal tile and take one aimed sidearm shot up to two tiles along a row or column. Extra moves and immediate attacks from cards are separate. **End Turn** forfeits unused orders.
+
+Your recruits wait in the visible **reserve strip**. Every recruit contributes a generic **Deploy** order to the combat deck; at least one opens in hand if you have reserves. Choose an order, a recruit, then any free friendly landing tile. The recruit sets the AP cost. A refitted recruit contributes **Forward Deploy**, which can land *any* recruit one row farther out.
+
+Climb marked ramps to the upper terraces: ranged fire gains **+2 damage per level above the target**. Walls and destructible cover interrupt fire. **Fire Control** and **Aegis** relays are field installations: they boost team damage or reduce incoming attacks for the battle, until enemy fire or entry disrupts the relay. Press **V** for an unobstructed tactical map.
+
+The ground itself is in play:
+
+| Terrain | What it does |
+|---|---|
+| **Fuel cell** | Fragile cover (2 HP). Destroyed, it deals 6-8 damage to everything within one cell, friend or foe, and sets off neighbouring fuel cells. Enemy volleys trigger it too. |
+| **Ledge** | A push or pull that sends a piece off high ground is a fall: 3 damage per level, ignoring guard. Shoves uphill are blocked. Riot Drivers use this against you. |
+| **Supply cache** | The first friendly piece to enter gains 1 AP and draws a card. A hostile that arrives first removes it. |
+| **Uplink tower** | While your commander or a troop stands on it, every enemy plan is revealed. It sits on the best perch on the map. |
+| **Hazard** | Damage on entry and at the start of every enemy phase. |
+
+Select a piece and hover a tile to preview the path, the climb, and which enemies it could fire on from there. Reticles show what a shot would deal now; hovering a fuel cell outlines its blast.
+
 ### Controls
 
 | Input | Action |
 |---|---|
 | Click card / **1-9** | Select a targeted card; play an untargeted card immediately |
 | Click highlighted tile or piece | Deploy, target a card, supply or ability, or move the selected troop |
-| Click the selected troop again / **Hold position** | Hold, spending its remaining moves |
+| Click an enemy or cover / **Fire Pattern** | Fire the selected troop's pattern; HQ shoots only the clicked target |
+| **V** | Toggle between the raised field and the unobstructed tactical map |
 | **A** | Leader ability |
 | **S D F G** | Supply slots 1-4 |
-| Phase button / **Space** | Close card play, resolve attacks, confirm discards, claim the sector |
+| **End Turn** / **Space** | Finish orders, confirm the required discards, or claim the sector |
 | **Arrows + Enter** | Board cursor in combat; block selection on the operations board |
 | **Tab / Shift+Tab**, **Enter** | Move between and activate buttons on every screen |
 | **Right-click / Escape** | Cancel a selection or close a panel; Escape with nothing selected pauses |
@@ -55,7 +78,7 @@ Every leader is available from the first run. Each brings a ten-card starter, a 
 | **Wren**, the Operator | The Signal Collective | Corrosion, jamming, expendable drones | Cards apply +1 corrosion; plans revealed in round 1 | **System Crash** (4): jam an enemy and apply 2 corrosion |
 | **Madame Sable**, the Broker | The Night Exchange | Funds, supplies, hired muscle | +35 starting funds, +4 per battle, 4 supply slots | **Call in a Favour** (3): +1 AP, +1 supply use, draw a card |
 
-Rewards and vendors draw mostly from your faction's own pool with shared cards mixed in. There are **59 cards** (16 shared, 10-13 per faction) and **11 troop types**.
+Rewards and vendors draw mostly from your faction's own pool with shared cards mixed in. There are **61 collectible cards and recruit dossiers** (18 shared, 10-13 per faction) and **11 troop types**.
 
 ## Make the combinations
 
@@ -72,8 +95,10 @@ Rewards and vendors draw mostly from your faction's own pool with shared cards m
 | **Overclock** | Overclock a troop | +4 attack for 2 of its own HP |
 | **Hotwired** | Amplify, then use a damaging supply | Improved one-use effect |
 | **Payday** | Finish an enemy with Shakedown, or kill one under an Open Contract | Funds paid on victory |
+| **Blast Radius** | Destroy a fuel cell beside an enemy | The blast's full damage, to every enemy within one cell |
+| **Long Drop** | Push or pull an enemy off a ledge | 3 damage per level fallen, ignoring guard |
 
-Different combinations stack. Colour, trails, camera impulse and sound trigger **only on a combo hit that removes enemy HP**, never on setup, misses or fully guarded hits.
+Different combinations stack. The cyan and amber link, the camera kick and the combination sound trigger **only on a combo hit that removes enemy HP**, never on setup, misses or fully guarded hits. Everything else on the board (tracers, sparks, debris, pieces dropping in and breaking up) stays in the muted palette; reduced motion replaces it all with static feedback.
 
 ## Campaign
 
@@ -100,7 +125,7 @@ Random relics are gone. Taking a headquarters offers **three doctrines**: perman
 
 ### Combat, economy and saves
 
-- Generated **7x6 to 9x8** battlefields with raised ground, ramps, walls, destructible cover and hazards. Enemy squads move by piece-specific rules and commit their plans at round start.
+- Generated **7x6 to 9x8** battlefields with two levels of terraces, ramps, walls, destructible cover, hazards, fuel cells, supply caches and an uplink tower. Enemy squads move by piece-specific rules and commit their plans at round start.
 - Three AP, five draws, nine-card hand cap, retained hands and a two-card cleanup each round.
 - Organisation HP (64) persists across the run; troops return fresh every fight. Enemy guard is capped at 12.
 - A shared wallet, kept tight: skirmishes pay 14 funds, red zones 28, headquarters 44, sabotage 8. The Night Exchange sells cards (50-65) and supplies (30-50), buys supplies back at half price, removes cards (60, +20 each time; minimum eight) and **refits** (upgrades) a card (70, +25 each time).
@@ -137,6 +162,6 @@ dotnet build .\FutureDark.csproj
 & $Godot --path . -- --smoke-test --smoke-screen=combo --screenshot=C:\absolute\path\combo.png
 ```
 
-Scenarios: `title`, `keyboard`, `leaders`, `options`, `guide`, `collection`, `city`, `liberated`, `district`, `lockdown`, `combat`, `act3`, `combo`, `enemyturn`, `orders`, `ability`, `vendor`, `event`, `reward`, `doctrine`, `doctrine-adopt`, `united`, `end`, `saves`, `pause`, `deck`, `sheet`. Most accept a faction suffix (`-resistance`, `-security`, `-collective`, `-syndicate`), for example `combat-syndicate`. Each run isolates settings, profile and saves in a temporary folder and removes it afterwards. `--screenshot` is optional.
+Scenarios: `title`, `keyboard`, `leaders`, `options`, `guide`, `collection`, `city`, `liberated`, `district`, `lockdown`, `combat`, `act3`, `combo`, `preview`, `blast`, `enemyturn`, `orders`, `ability`, `vendor`, `event`, `reward`, `doctrine`, `doctrine-adopt`, `united`, `end`, `saves`, `pause`, `deck`, `sheet`. Most accept a faction suffix (`-resistance`, `-security`, `-collective`, `-syndicate`), for example `combat-syndicate`. Each run isolates settings, profile and saves in a temporary folder and removes it afterwards. `--screenshot` is optional.
 
 This remains a playable prototype. Multiplayer, mobile, production art and exported installers are deferred. Balance needs human playtesting; the automated campaign policy is a regression check, not a target win rate.

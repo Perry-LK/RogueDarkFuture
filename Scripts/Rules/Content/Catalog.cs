@@ -15,7 +15,7 @@ public static partial class Content
         [PieceKind.Medic] = new("Field Medic", 10, 2, MoveRule.King, AttackPattern.Cross, Aura: Aura.Heal),
         [PieceKind.Sentinel] = new("Sentinel", 17, 2, MoveRule.Step, AttackPattern.Adjacent, Aura: Aura.Guard),
         [PieceKind.Trooper] = new("Trooper", 13, 3, MoveRule.Step, AttackPattern.Forward, 2, Ranged: true),
-        [PieceKind.Drone] = new("Strike Drone", 6, 2, MoveRule.King, AttackPattern.Cross, Leap: true, Moves: 2, HitCorrosion: 1),
+        [PieceKind.Drone] = new("Strike Drone", 6, 2, MoveRule.King, AttackPattern.Cross, Leap: true, HitCorrosion: 1),
         [PieceKind.Operator] = new("Operator", 9, 2, MoveRule.Step, AttackPattern.Cross, 2, Ranged: true, Aura: Aura.Corrode),
         [PieceKind.Bruiser] = new("Bruiser", 15, 5, MoveRule.Step, AttackPattern.Cross),
         [PieceKind.Fixer] = new("Fixer", 9, 2, MoveRule.King, AttackPattern.Cross, Aura: Aura.Supply)
@@ -60,7 +60,8 @@ public static partial class Content
         {
             var piece = Pieces[kind];
             return $"Deploy {piece.Hp + (card.Upgraded ? 2 : 0)} HP / {piece.Damage + (card.Upgraded ? 1 : 0)} ATK.\n" +
-                $"Move: {piece.MoveText}. Attack: {piece.AttackText}." + (piece.TraitText.Length > 0 ? "\n" + piece.TraitText : "");
+                $"Move: {piece.MoveText}. Attack: {piece.AttackText}." + (piece.TraitText.Length > 0 ? "\n" + piece.TraitText : "") +
+                "\nStarts in reserve; contributes " + (card.Upgraded ? "a Forward Deploy order." : "a generic Deploy order.");
         }
         return def.Text.Replace("{p}", card.Power.ToString()) + (def.Exhaust ? "\nExhaust for this encounter." : "");
     }

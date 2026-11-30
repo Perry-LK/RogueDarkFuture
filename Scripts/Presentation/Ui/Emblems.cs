@@ -117,6 +117,9 @@ public static class Emblems
         PieceKind.Fixer => Emblem.Inventory,
         _ => card.Effect switch
         {
+            EffectKind.Deploy => Emblem.Troop,
+            EffectKind.FireRelay => Emblem.Rifle,
+            EffectKind.ShieldRelay => Emblem.Shield,
             EffectKind.Corrode or EffectKind.Detonate or EffectKind.Acid or EffectKind.Spread => Emblem.Corrosion,
             EffectKind.Recon => Emblem.Recon,
             EffectKind.Mark or EffectKind.Exposed or EffectKind.Contract => Emblem.Mark,

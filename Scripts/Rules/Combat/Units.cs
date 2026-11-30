@@ -12,6 +12,8 @@ public sealed class Troop
     public int Block { get; internal set; }
     public int MovesLeft { get; internal set; }
     public int MovesMade { get; internal set; }
+    public bool CanAttack { get; internal set; } = true;
+    public int OrderId { get; }
     public bool Marched { get; internal set; }
     public int AttackBonus { get; internal set; }
     public int HoldBonus { get; internal set; }
@@ -19,9 +21,10 @@ public sealed class Troop
     public int MarkTurns { get; internal set; }
     public int RootedRounds { get; internal set; }
 
-    public Troop(Card card, Cell cell, int hpBonus = 0, int attackBonus = 0)
+    public Troop(Card card, Cell cell, int hpBonus = 0, int attackBonus = 0, int? orderId = null)
     {
         Card = card;
+        OrderId = orderId ?? card.Id;
         Kind = card.Definition.Piece ?? throw new InvalidOperationException("Troop has no piece.");
         Piece = Content.Pieces[Kind];
         MaxHp = Math.Max(1, Piece.Hp + (card.Upgraded ? 2 : 0) + hpBonus);
@@ -65,10 +68,11 @@ public sealed class TileEffect(TileKind kind, Cell cell, int duration, int power
     public Cell Cell { get; } = cell;
     public int Duration { get; internal set; } = duration;
     public int Power { get; } = power;
+    public bool IsRelay => Kind is TileKind.FireRelay or TileKind.ShieldRelay;
 }
 
 public sealed record EnemyPlan(Cell spawnCell, Cell destination, Cell target, Cell pushTo);
-public sealed record Impact(Cell From, Cell To, int Damage, string[] Combos, bool Hostile = false);
+public sealed record Impact(Cell From, Cell To, int Damage, string[] Combos, bool Hostile = false, ImpactKind Kind = ImpactKind.Hit);
 public sealed record Intent(bool Observed, string Label, string Detail, IReadOnlySet<Cell> Cells, Cell? MoveTo = null, Cell? Target = null, int? Power = null);
 
 /// <summary>Everything a run brings into a fight besides its deck and HP.</summary>

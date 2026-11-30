@@ -12,7 +12,7 @@ public static partial class Content
             [new(Stat.Corrosion, 1), new(Stat.OpeningIntel, 1)],
             new AbilityDef("System Crash", "Jam an enemy for 1 enemy phase and apply 2 corrosion to it.",
                 TargetKind.Enemy, EffectKind.Crash, 2, Cooldown: 4)),
-        StarterDeck: ["drone", "drone", "corrode", "corrode", "detonate", "pulse", "pulse", "network", "network", "network"],
+        StarterDeck: ["drone", "operator", "corrode", "corrode", "detonate", "pulse", "pulse", "network", "network", "fire-relay"],
         StarterSupplies: ["shield"],
         Cards:
         [
@@ -23,7 +23,7 @@ public static partial class Content
                 "Deal {p} damage plus twice the enemy's corrosion. Consume all corrosion.", "MELTDOWN / Convert a lasting status into burst", 4),
             new("jam", "Signal Jam", CardKind.Action, 1, TargetKind.Enemy, EffectKind.Jam,
                 "Jam this enemy for {p} enemy phases: no movement, special action or attack.", "Disrupt a squad's setup before it connects.", 1, 1, Exhaust: true, Tier: 1),
-            TroopCard("operator", PieceKind.Operator, 2, "Park it near a formation and let the rot spread.", 1),
+            TroopCard("operator", PieceKind.Operator, 2, "Park it near a formation and let the rot spread."),
             new("acid", "Acid Spill", CardKind.Board, 1, TargetKind.Cell, EffectKind.Acid,
                 "For 3 enemy phases, enemies entering this tile gain {p} corrosion. Its current enemy occupant gains it now.", "Seed corrosion, then detonate.", 3, 1, Tier: 1),
             new("overclock", "Overclock", CardKind.Action, 0, TargetKind.Troop, EffectKind.Overclock,

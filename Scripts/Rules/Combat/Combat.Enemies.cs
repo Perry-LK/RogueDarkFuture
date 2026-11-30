@@ -10,9 +10,9 @@ public sealed partial class Combat
     private HashSet<Cell> PatternCells(AttackPattern pattern, Cell origin) => Board.Cells.Where(cell =>
         Patterns.Covers(pattern, Patterns.EnemyRange, origin, cell) && Board.ClearFire(origin, cell)).ToHashSet();
 
-    public HashSet<Cell> EnemyLegalMoves(Enemy enemy) => Board.Cells.Where(cell =>
+    private bool EnemyCanStep(Enemy enemy, Cell from, Cell cell)
     {
-        int dx = Math.Abs(cell.X - enemy.Cell.X), dy = Math.Abs(cell.Y - enemy.Cell.Y);
+        int dx = Math.Abs(cell.X - from.X), dy = Math.Abs(cell.Y - from.Y);
         bool valid = enemy.Definition.Movement switch
         {
             EnemyMove.Step => dx + dy == 1,
@@ -20,24 +20,47 @@ public sealed partial class Combat
             EnemyMove.Diagonal => dx == 1 && dy == 1,
             _ => false
         };
-        return valid && CanEnter(cell) && Board.CanTraverse(enemy.Cell, cell, enemy.Definition.Movement == EnemyMove.Knight);
-    }).ToHashSet();
+        return (valid || enemy.Definition.Movement != EnemyMove.Hold && Board.Ramps.Contains((from, cell))) &&
+            Board.CanTraverse(from, cell, enemy.Definition.Movement == EnemyMove.Knight);
+    }
+
+    public HashSet<Cell> EnemyLegalMoves(Enemy enemy) => Board.Cells.Where(c => CanEnter(c) && EnemyCanStep(enemy, enemy.Cell, c)).ToHashSet();
+
+    // Work back from firing positions rather than getting stuck on the wrong side of a ledge or wall.
+    private Dictionary<Cell, int> Approach(Enemy enemy, Cell target, AttackPattern pattern)
+    {
+        var open = Board.Cells.Where(c => c == enemy.Cell || CanEnter(c)).ToArray();
+        var distance = open.Where(c => Patterns.Covers(pattern, Patterns.EnemyRange, c, target) && Board.ClearFire(c, target))
+            .ToDictionary(c => c, _ => 0);
+        var queue = new Queue<Cell>(distance.Keys);
+        while (queue.TryDequeue(out var cell))
+            foreach (var next in open)
+                if (!distance.ContainsKey(next) && EnemyCanStep(enemy, next, cell))
+                {
+                    distance[next] = distance[cell] + 1;
+                    queue.Enqueue(next);
+                }
+        return distance;
+    }
 
     private void PlanEnemies()
     {
         var reserved = new HashSet<Cell>();
         foreach (var enemy in _enemies)
         {
-            Cell target = _troops.OrderBy(t => t.Cell.Distance(enemy.Cell)).ThenBy(t => t.Card.Id).FirstOrDefault()?.Cell
-                ?? new Cell(Math.Clamp(enemy.Cell.X, 1, Board.Width - 2), Board.Height - 2);
+            Cell target = _troops.Where(t => Patterns.Covers(t.Piece.Attack, t.Piece.Range, t.Cell, enemy.Cell) && Board.ClearFire(t.Cell, enemy.Cell))
+                .OrderBy(t => t.Cell.Distance(enemy.Cell)).ThenByDescending(t => t.Damage).ThenBy(t => t.Card.Id)
+                .FirstOrDefault()?.Cell ?? CommanderCell;
+            var pattern = IsAttack(enemy.Step.Kind) ? enemy.Step.Pattern :
+                enemy.Definition.Routine.FirstOrDefault(s => IsAttack(s.Kind))?.Pattern ?? enemy.Step.Pattern;
+            var approach = Approach(enemy, target, pattern);
             float Score(Cell cell)
             {
-                float score = -cell.Distance(target);
-                if (enemy.Definition.Role == EnemyRole.Sniper)
-                    score = -Math.Abs(cell.X - target.X) * 4 - Math.Abs(cell.Distance(target) - 3);
-                else if (enemy.Definition.Role is EnemyRole.Shield or EnemyRole.Commander or EnemyRole.Support)
+                float score = -12 * approach.GetValueOrDefault(cell, Board.Cells.Count) - cell.Distance(target) * .15f;
+                if (enemy.Definition.Role is EnemyRole.Shield or EnemyRole.Commander or EnemyRole.Support)
                     score += _enemies.Count(e => e != enemy && e.Cell.Distance(cell) <= 1) * 1.4f;
-                score += _troops.Count(t => PatternCells(enemy.Step.Pattern, cell).Contains(t.Cell)) * 3;
+                score += HeightBonus(cell, target, pattern != AttackPattern.Adjacent);
+                if (_tiles.Any(t => t.IsRelay && t.Cell == cell)) score += 2;
                 if (Board.Hazards.ContainsKey(cell)) score -= 6;
                 if (cell == enemy.Cell) score += .1f;
                 return score;
@@ -70,6 +93,9 @@ public sealed partial class Combat
     private Cell ForecastPosition(Enemy enemy) => enemy.Jammed == 0 && enemy.Rooted == 0 &&
         enemy.Cell == enemy.Plan.spawnCell && CanEnter(enemy.Plan.destination) ? enemy.Plan.destination : enemy.Cell;
 
+    private HashSet<Cell> ForecastCells(Enemy enemy) => PatternCells(enemy.Step.Pattern, enemy.Plan.destination)
+        .Intersect(PatternCells(enemy.Step.Pattern, ForecastPosition(enemy))).ToHashSet();
+
     private int PlannedEnemyPower(Enemy enemy)
     {
         int index = _enemies.IndexOf(enemy);
@@ -90,6 +116,7 @@ public sealed partial class Combat
     {
         _impacts.Clear();
         TickEnvironment();
+        if (Phase == Phase.Defeat) return;
         foreach (var enemy in _enemies.Where(e => e.Corrosion > 0).ToArray())
         {
             int corrosion = enemy.Corrosion;
@@ -151,6 +178,7 @@ public sealed partial class Combat
                         var spawned = new Enemy(id, new Spawn(Content.ResponseDrone, enemy.Plan.target));
                         spawned.Plan = new EnemyPlan(spawned.Cell, spawned.Cell, spawned.Cell, spawned.Cell);
                         _enemies.Add(spawned);
+                        TriggerEnemyTile(spawned);
                         AddLog("Response drone deployed. It acts starting next round.");
                     }
                     else AddLog("Reinforcement blocked: landing zone occupied or squad at capacity.");
@@ -161,7 +189,7 @@ public sealed partial class Combat
                     AddLog($"{enemy.Definition.Name} energises its committed target tile.");
                     break;
                 case EnemyActionKind.Lockdown:
-                    foreach (var cell in PatternCells(enemy.Step.Pattern, enemy.Plan.destination).Where(CanEnter).ToArray())
+                    foreach (var cell in EnemyAttackCells(enemy).Where(CanEnter).ToArray())
                         SetTile(new TileEffect(TileKind.Lockdown, cell, 2));
                     break;
                 case EnemyActionKind.Repair:
@@ -179,6 +207,9 @@ public sealed partial class Combat
             }
             AdvanceEnemy(enemy);
         }
+        // A volley that sets off a fuel cell can finish the squad during its own phase.
+        CheckVictory();
+        if (Phase == Phase.Victory) return;
         OrganisationBlock = 0;
         foreach (var troop in _troops) { troop.Block = 0; troop.MarkTurns = Math.Max(0, troop.MarkTurns - 1); }
         foreach (var enemy in _enemies)
@@ -188,13 +219,28 @@ public sealed partial class Combat
             enemy.Jammed = Math.Max(0, enemy.Jammed - 1);
             enemy.CommandTurns = Math.Max(0, enemy.CommandTurns - 1);
         }
-        foreach (var tile in _tiles) tile.Duration--;
-        _tiles.RemoveAll(t => t.Duration <= 0);
+        foreach (var tile in _tiles.Where(t => !t.IsRelay)) tile.Duration--;
+        _tiles.RemoveAll(t => !t.IsRelay && t.Duration <= 0);
         IntelRounds = Math.Max(0, IntelRounds - 1);
         StartRound();
     }
 
     private static void AdvanceEnemy(Enemy enemy) => enemy.RoutineIndex = (enemy.RoutineIndex + 1) % enemy.Definition.Routine.Length;
+
+    private int IncomingPower(Enemy enemy, int power, Cell from, Cell to) =>
+        Math.Max(0, power + HeightBonus(from, to, enemy.Step.Pattern != AttackPattern.Adjacent) - RelayPower(TileKind.ShieldRelay));
+
+    private void HitCommander(int power, Cell from, string[]? links = null)
+    {
+        var hit = Damage(OrganisationHp, OrganisationBlock, power);
+        OrganisationHp = hit.Hp;
+        OrganisationBlock = hit.Block;
+        string[] combos = hit.Lost > 0 ? links ?? [] : [];
+        if (combos.Length > 0) EnemyComboHits++;
+        _impacts.Add(new Impact(from, CommanderCell, hit.Lost, combos, true));
+        AddLog($"Commander at {CommanderCell} hit / organisation loses {hit.Lost} HP.");
+        if (OrganisationHp == 0) { Phase = Phase.Defeat; AddLog("Command lost. This run is over."); }
+    }
 
     private void ResolveEnemyAttack(Enemy enemy)
     {
@@ -202,27 +248,27 @@ public sealed partial class Combat
         var links = new List<string>();
         if (HasCommand(enemy)) links.Add("DIRECTIVE");
         if (HasPrecision(enemy)) links.Add("TARGET LOCK");
-        var org = Damage(OrganisationHp, OrganisationBlock, power);
-        OrganisationHp = org.Hp;
-        OrganisationBlock = org.Block;
-        string[] combos = org.Lost > 0 ? links.ToArray() : [];
-        if (combos.Length > 0) EnemyComboHits++;
-        _impacts.Add(new Impact(enemy.Cell, enemy.Cell, org.Lost, combos, true));
-        AddLog($"{enemy.Definition.Name} / organisation loses {org.Lost} HP" +
-            (combos.Length > 0 ? " / " + string.Join(" + ", combos) : "") + ".");
-        if (OrganisationHp == 0) { Phase = Phase.Defeat; AddLog("Signal lost. This run is over."); return; }
         var covered = EnemyAttackCells(enemy);
+        if (covered.Contains(CommanderCell))
+        {
+            HitCommander(IncomingPower(enemy, power, enemy.Cell, CommanderCell), enemy.Cell, links.ToArray());
+            if (Phase == Phase.Defeat) return;
+        }
         foreach (var cover in Board.Cover.Keys.Where(covered.Contains).ToArray())
-            HitCover(cover, power + HeightBonus(enemy.Cell, cover, enemy.Step.Pattern != AttackPattern.Adjacent));
+            HitCover(cover, power + HeightBonus(enemy.Cell, cover, enemy.Step.Pattern != AttackPattern.Adjacent), enemy.Cell);
+        if (Phase == Phase.Defeat) return;
         foreach (var troop in _troops.Where(t => covered.Contains(t.Cell)).ToArray())
         {
-            HitTroop(troop, power + HeightBonus(enemy.Cell, troop.Cell, enemy.Step.Pattern != AttackPattern.Adjacent), enemy.Cell, links.ToArray());
-            if (enemy.Step.Kind == EnemyActionKind.Push && _troops.Contains(troop) &&
-                troop.Cell == enemy.Plan.target && CanEnter(enemy.Plan.pushTo) && Board.CanTraverse(troop.Cell, enemy.Plan.pushTo))
-            {
-                troop.Cell = enemy.Plan.pushTo;
-                TriggerFriendlyTile(troop);
-            }
+            HitTroop(troop, IncomingPower(enemy, power, enemy.Cell, troop.Cell), enemy.Cell, links.ToArray());
+            if (enemy.Step.Kind != EnemyActionKind.Push || !_troops.Contains(troop) || troop.Cell != enemy.Plan.target ||
+                !CanEnter(enemy.Plan.pushTo)) continue;
+            int drop = Drop(troop.Cell, enemy.Plan.pushTo);
+            if (drop < 0) continue;
+            troop.Cell = enemy.Plan.pushTo;
+            if (drop > 0) HitTroop(troop, drop * FallDamage, troop.Cell, ["LONG DROP"]);
+            if (_troops.Contains(troop)) TriggerFriendlyTile(troop);
         }
+        // The whole volley lands under the relay's protection before the relay itself is lost.
+        foreach (var relay in _tiles.Where(t => t.IsRelay && covered.Contains(t.Cell)).ToArray()) Disrupt(relay);
     }
 }

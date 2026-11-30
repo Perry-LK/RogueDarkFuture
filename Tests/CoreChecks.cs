@@ -15,7 +15,7 @@ internal static class CoreChecks
     {
         var battle = Fight(Deck("network"), Dummy(6), new Cell(6, 3), hp: 20, board: new Board(2));
         EndRound(battle);
-        Equal(14, battle.OrganisationHp);
+        Equal(20, battle.OrganisationHp, "A distant attack cannot hit HQ.");
         Equal(0, battle.Troops.Count);
     }
 
@@ -52,7 +52,7 @@ internal static class CoreChecks
             new(EnemyActionKind.Attack, 4, AttackPattern.Cross, "Fire"),
             new(EnemyActionKind.Rest, 0, AttackPattern.Cross, "Rest")
         ]);
-        var battle = Fight(Deck("network"), enemy);
+        var battle = Fight(Deck("network"), enemy, new Cell(3, 3));
         EndRound(battle);
         Equal(56, battle.OrganisationHp);
         Equal(3, battle.Enemies[0].Block);
@@ -118,8 +118,8 @@ internal static class CoreChecks
         {
             var battle = Fight(Enumerable.Range(1, Math.Max(1, count)).Select(id => new Card(id, Content.Card("network"))).ToArray());
             if (count == 0) Play(battle, "network");
-            Ok(battle.BeginMovement());
-            Ok(battle.ResolveTroops());
+
+            Ok(battle.EndTurn());
             Equal(Math.Min(count, 2), battle.RequiredDiscards);
             int[] selection = battle.Hand.Take(battle.RequiredDiscards).ToArray();
             int[] retained = battle.Hand.Except(selection).ToArray();
@@ -137,21 +137,24 @@ internal static class CoreChecks
     public static void InvalidCommands()
     {
         var battle = Fight(Deck("marksman", "runner", "network"));
-        int marksman = Id(battle, "marksman");
-        Check(!battle.Play(marksman, new Cell(2, 1)).Ok, "Outside deployment must reject.");
+        int marksman = battle.Reserve.Single(c => c.Definition.Id == "marksman").Id;
+        int order = battle.Hand.Single(i => i != marksman && battle.GetCard(i).Definition.Effect == EffectKind.Deploy);
+        Check(!battle.Play(order, new Cell(2, 1), marksman).Ok, "Outside deployment must reject.");
         Equal(3, battle.Ap);
         Equal(Zone.Hand, battle.Zones[marksman]);
-        Ok(battle.Play(marksman, new Cell(2, 4)));
-        Check(!battle.Play(marksman, new Cell(3, 4)).Ok, "Cannot deploy card twice.");
+        Check(!battle.Play(order, new Cell(2, 4)).Ok, "An order needs an explicit reserve.");
+        Ok(battle.Play(order, new Cell(2, 4), marksman));
+        Check(!battle.Play(order, new Cell(3, 4), marksman).Ok, "Cannot deploy order twice.");
         Equal(1, battle.Ap);
-        Check(!battle.Move(marksman, new Cell(2, 3)).Ok, "Cannot move during cards.");
-        Ok(battle.BeginMovement());
-        Check(!battle.Play(Id(battle, "network")).Ok, "Cannot play cards after phase closes.");
+        Ok(battle.Move(marksman, new Cell(2, 3)));
+        Ok(battle.Play(Id(battle, "network")));
         Check(!battle.Move(marksman, new Cell(0, 0)).Ok, "Illegal move must reject.");
-        Equal(new Cell(2, 4), battle.Troops[0].Cell);
-        Ok(battle.ResolveTroops());
+        Equal(new Cell(2, 3), battle.Troops[0].Cell);
+        Ok(battle.Attack(marksman));
+        Check(!battle.Attack(marksman).Ok, "One basic attack per turn.");
+        Ok(battle.EndTurn());
         int hp = battle.Enemies[0].Hp;
-        Check(!battle.ResolveTroops().Ok, "Repeated resolution must reject.");
+        Check(!battle.EndTurn().Ok, "Repeated resolution must reject.");
         Equal(hp, battle.Enemies[0].Hp);
         battle.AssertConservation();
     }
@@ -161,7 +164,7 @@ internal static class CoreChecks
         var battle = Fight(Deck("breacher", "barricade"), board: new Board(1));
         Play(battle, "breacher", new Cell(2, 4));
         Play(battle, "barricade", new Cell(4, 3));
-        Ok(battle.BeginMovement());
+
         var troop = battle.Troops[0];
         Check(!battle.LegalMoves(troop).Contains(new Cell(3, 2)), "Missing cell must reject.");
         Check(!battle.LegalMoves(troop).Contains(new Cell(1, 2)), "Terrain destination must reject.");
@@ -170,7 +173,6 @@ internal static class CoreChecks
         Ok(battle.Move(troop.Card.Id, new Cell(0, 3)));
         Equal(0, troop.MovesLeft);
         Check(!battle.Move(troop.Card.Id, new Cell(2, 4)).Ok, "Move allowance must be enforced.");
-        Ok(battle.Hold(troop.Card.Id));
     }
 
     public static void MultiTarget()
@@ -201,20 +203,20 @@ internal static class CoreChecks
         Check(battle.GetIntent(enemy).Observed, "Recon must reveal exact intent.");
         EndRound(battle);
         Check(!battle.GetIntent(enemy).Observed, "Expired recon must hide distant enemy again.");
-        Ok(battle.BeginMovement());
+
         Ok(battle.Move(battle.Troops[0].Card.Id, new Cell(2, 3)));
         Check(battle.GetIntent(enemy).Observed, "Two-cell proximity must reveal.");
         EndRound(battle);
-        Ok(battle.BeginMovement());
+
         Ok(battle.Move(battle.Troops[0].Card.Id, new Cell(2, 4)));
         Check(!battle.GetIntent(enemy).Observed, "Leaving proximity must hide again.");
     }
 
     public static void DangerBoundary()
     {
-        var below = Fight(Deck("network"), Dummy(6), hp: 25);
+        var below = Fight(Deck("network"), Dummy(6), new Cell(3, 3), hp: 25);
         Check(!below.Danger, "6 must be below 25 percent of 25.");
-        var boundary = Fight(Deck("network"), Dummy(6), hp: 24);
+        var boundary = Fight(Deck("network"), Dummy(6), new Cell(3, 3), hp: 24);
         Check(boundary.Danger, "6 must meet 25 percent of 24.");
         Play(boundary, "network");
         Check(boundary.Danger, "Raw threat must ignore block.");
@@ -224,16 +226,16 @@ internal static class CoreChecks
     {
         var ordinary = Fight(Deck("marksman"));
         Play(ordinary, "marksman", new Cell(2, 4));
-        Ok(ordinary.BeginMovement());
-        Ok(ordinary.ResolveTroops());
+
+        FireTeam(ordinary);
         Equal(4, ordinary.Impacts[0].Damage);
         Equal(0, ordinary.Impacts[0].Combos.Length);
         var blocked = Fight(Deck("marksman", "recon"));
         blocked.Enemies[0].Block = 100;
         Play(blocked, "marksman", new Cell(2, 4));
         Play(blocked, "recon");
-        Ok(blocked.BeginMovement());
-        Ok(blocked.ResolveTroops());
+
+        FireTeam(blocked);
         Equal(0, blocked.Impacts[0].Damage);
         Equal(0, blocked.ComboHits);
         Equal(0, blocked.Impacts[0].Combos.Length, "Fully guarded attacks must not ignite.");
@@ -244,8 +246,8 @@ internal static class CoreChecks
         var battle = Fight(Deck("marksman", "recon"));
         Play(battle, "marksman", new Cell(2, 4));
         Play(battle, "recon");
-        Ok(battle.BeginMovement());
-        Ok(battle.ResolveTroops());
+
+        FireTeam(battle);
         Equal(7, battle.Impacts[0].Damage);
         Equal("GHOST SIGNAL", battle.Impacts[0].Combos.Single());
         Equal(1, battle.ComboHits);
@@ -258,7 +260,7 @@ internal static class CoreChecks
             var battle = Fight(Deck("runner", "march"), enemyCell: new Cell(3, 2));
             Play(battle, "runner", new Cell(2, 4));
             Play(battle, "march", new Cell(2, 4));
-            Ok(battle.BeginMovement());
+
             var troop = battle.Troops[0];
             if (twice)
             {
@@ -268,12 +270,11 @@ internal static class CoreChecks
             else
             {
                 Ok(battle.Move(troop.Card.Id, new Cell(3, 4)));
-                Ok(battle.Hold(troop.Card.Id));
             }
             var preview = battle.PreviewAttack(troop, battle.Enemies[0]);
             Equal(twice ? 6 : 3, preview.Damage);
             Equal(twice ? 1 : 0, preview.Combos.Length, "Hold must not count as moving.");
-            Ok(battle.ResolveTroops());
+            FireTeam(battle);
             Equal(twice ? 1 : 0, battle.ComboHits);
         }
     }
@@ -284,8 +285,8 @@ internal static class CoreChecks
         Play(battle, "runner", new Cell(2, 4));
         Play(battle, "strike");
         Play(battle, "exposed", new Cell(2, 3));
-        Ok(battle.BeginMovement());
-        Ok(battle.ResolveTroops());
+
+        FireTeam(battle);
         Equal(10, battle.Impacts[0].Damage);
         Equal("KILL CIRCUIT", battle.Impacts[0].Combos.Single());
     }
@@ -302,8 +303,8 @@ internal static class CoreChecks
         Play(battle, "recon");
         Play(battle, "strike");
         Play(battle, "exposed", new Cell(2, 1));
-        Ok(battle.BeginMovement());
-        Ok(battle.ResolveTroops());
+
+        FireTeam(battle);
         Equal(14, battle.Impacts[0].Damage);
         Check(battle.Impacts[0].Combos.SequenceEqual(new[] { "GHOST SIGNAL", "KILL CIRCUIT" }), "Distinct synergies must stack.");
         Card[] upgraded = [new Card(1, Content.Card("recon"), true)];
@@ -331,12 +332,12 @@ internal static class CoreChecks
     public static void ImmediateDefeat()
     {
         var battle = new Combat(Deck("network"), 4, new Board(),
-            [new Spawn(Dummy(6), new Cell(2, 1)), new Spawn(Content.Enforcer, new Cell(4, 1))], 4);
+            [new Spawn(Dummy(6), new Cell(3, 3)), new Spawn(Content.Enforcer, new Cell(4, 1))], 4);
         EndRound(battle);
         Equal(Phase.Defeat, battle.Phase);
         Equal(0, battle.OrganisationHp);
         Equal(0, battle.Enemies[1].RoutineIndex);
         Equal(0, battle.Enemies[1].Block, "Later enemy reinforcement must not resolve after defeat.");
-        Check(!battle.BeginMovement().Ok, "Defeated battle must stay terminal.");
+        Check(!battle.EndTurn().Ok, "Defeated battle must stay terminal.");
     }
 }

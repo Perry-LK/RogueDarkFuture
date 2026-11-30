@@ -21,7 +21,9 @@ Design rules that keep it easy to change:
 
 - **Content is data.** A card is a `CardDef`: `{p}` in its text is replaced by `Power` (+`UpgradePower`). Troop card text is generated from its `PieceDef` (move rule, attack pattern, range, aura). Nothing in the rules checks for a specific card id.
 - **Modifiers are stats.** Leader passives and doctrines are lists of `StatMod`. Rules read the summed `StatSheet` (`_stats[Stat.TroopAttack]`), never "does the run own X".
-- **One effect pipeline.** Cards, supplies and leader abilities all call `Combat.Resolve(effect, power, target)`, which dispatches to the `Handlers` table. Targeting for all three goes through `Combat.Targets`.
+- **Command turn.** `Combat.Play`, movement, `Attack`, commander orders and supplies share `Phase.Command`. `EndTurn` closes orders without auto-firing. `CommanderCell` is occupied and uses organisation HP and block directly.
+- **Effect pipeline.** Single-target and untargeted effects dispatch through `Combat.Resolve` and `Handlers`. Deployment validates both a reserve recruit ID and a landing tile before spending AP. The troop keeps its recruit card for stats and its independent `OrderId` for encounter-zone accounting and recall. Troop dossiers in run snapshots remain unchanged.
+- **Board powers.** Fire and shield relays are encounter-local tile effects without a duration; their team bonuses come from the live tiles. Enemy entry or a resolved firing footprint can remove them.
 - **Commands return results.** Every state change is a method returning `CommandResult`; a rejected command changes nothing.
 - **Seeds, not saved state.** A snapshot stores the seed plus player-owned state; districts, squads, boards, shops and offers are regenerated deterministically.
 
@@ -34,7 +36,7 @@ Design rules that keep it easy to change:
 | `Ui` | `Palette` and `Brush` (drawing helpers), `UiTheme` (the single Godot Theme), `Ui` (widget factories), `Screen` / `Overlay` bases, `RunBar`, `CardView` + `CardPainter`, `Emblems` |
 | `Screens` | Title, leader select, city, district, event, vendor, reward, doctrine, end; the custom-drawn city and district maps |
 | `Overlays` | Pause, options, run slots, collection, guide, deck, run sheet, log, card picker, confirm dialog |
-| `Combat` | `CombatScreen` (selection, input, animation timing), `BoardView`, `HandView`, `InspectorView` |
+| `Combat` | `CombatScreen` (selection, input, animation timing), `BoardView` (layout, picking, the frame), `BoardArt` (vector sprites for pieces and props), `BoardFx` (particles, tracers, shockwaves, shake), `HandView`, `InspectorView` |
 | `Smoke` | `SmokeRunner`: native scenarios with injected input |
 
 How it fits together:
@@ -64,6 +66,10 @@ How it fits together:
 **Add a screen.** Subclass `Screen`, implement `Build()` with `Ui` factories, and map a `RunScreen` value to it in `Game.Sync`. For a modal, subclass `Overlay` and open it with `Game.Open(...)`.
 
 **Change the look.** Colours and fonts live in `Palette`; control styles in `UiTheme.Build()`; the card face in `CardPainter`; emblem artwork in `Emblems`.
+
+**Add terrain.** Static props are data on `Board` (`Cover`, `Volatile`, `Features`, `Hazards`); place them at the end of `Board.Generate` so earlier placements keep their seeds, and keep the board `Connected()`. Rules that fire on entry go through `Combat.Collect` / `TriggerFriendlyTile` / `TriggerEnemyTile`; anything destructible goes through `HitCover`. Draw the prop in `BoardArt`, place it in `BoardView.DrawOccupants`, describe it in `BoardView.Describe` and `InspectorView.Field`.
+
+**Add combat feedback.** The rules report what happened as `Impact` records with an `ImpactKind`. `CombatScreen.Execute` wraps every command: it snapshots the pieces, runs the command, then staggers the impacts and hands them to `BoardView.PlayImpacts`, which schedules a shot and a landing for each on the `BoardFx` clock. A new kind of feedback is a new `ImpactKind`, one line where the rule adds the impact, and a case in `BoardView.Land`. Sounds are synthesized in `AudioBus.Start`.
 
 **Add a smoke scenario.** Add a case to `SmokeRunner.Script()` using `Press(name)`, `ClickCell`, `ClickCard`, `Tap(key)` and `Check(condition, message)`; build fixtures with `Fresh`, `At` and `WithDeck`.
 

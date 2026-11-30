@@ -4,6 +4,25 @@
 
 This section records the accepted direction of the current build. It supersedes anything below that conflicts with it.
 
+### The commander turn
+
+HQ is the faction leader, not a second health pool. It starts at the center of the rear line and can move one tile and fire one sidearm shot. Enemies plan one move and one routine action per round. They seek a firing position on HQ unless a troop already threatens them. An attack only hits the commander if the actual firing lane still covers its current tile.
+
+Cards, supplies, movement and player-triggered attacks share one command turn. Unused orders are forfeited at cleanup. One move and one attack are standard, with card-granted actions in addition. Troop dossiers populate the visible reserve; encounter hands contain generic Deploy orders instead. Choose any waiting recruit and any legal landing tile. A veteran adds a Forward Deploy order that also reaches the row in front of the deployment zone.
+
+Every district has connected terraces, a raised landing option and a second level to climb. Ranged attacks gain +2 per level of downhill fire. Fire Control Relays add attack damage; Aegis Relays mitigate enemy attacks. Both work team-wide and can be disrupted by a hostile entering or firing on their tile. The flat tactical view sacrifices silhouettes for unobstructed tile selection.
+
+### Interactive terrain and feedback
+
+The map is something to use, not scenery. This supersedes the older "no falling damage" and "no explosive barrels" notes below.
+
+- **Fuel cells** are 2 HP cover that detonate when destroyed: 6 damage in the first two districts, 7 in the next two, 8 after, to everything within one cell (diagonals included), both sides, HQ included. They chain. Enemy volleys set them off, and a squad can finish itself that way. Each enemy hit is a Blast Radius combination. Two per board, three from the third district; none start beside HQ.
+- **Ledges.** A push, pull or riot-driver shove that moves a piece to lower ground without a ramp is a fall: 3 damage per level, bypassing enemy guard (Long Drop). Uphill shoves stay blocked.
+- **Supply cache.** First friendly piece to enter: +1 AP and draw 1. A hostile entering removes it. One per board, two from the third district, always outside the landing zone.
+- **Uplink.** One per board on the highest open tile. While HQ or a troop stands on it every enemy plan counts as observed. It is not consumed and grants nothing else.
+- **Feedback.** Every impact has a shot, a landing and an aftermath: tracers from the shooter (card effects fire from HQ), sparks, a hit flash on the target, debris when cover breaks, a fireball, shockwave and scorch mark for fuel cells. Pieces drop in when deployed and break up when the hit that removed them lands. Ordinary fire stays in the ivory and grey palette with quiet foley; cyan, amber, camera shake and the loud hit remain reserved for combinations and detonations. Reduced motion swaps all of it for static outlines and text.
+- **Previews.** With a piece selected, hovering a legal tile shows the path, the climb or descent, and which targets it could fire on from there. Targets in the current pattern show the damage a shot would deal before defence. Known enemy firing lanes are tinted on the ground at all times; hovering a fuel cell outlines its blast.
+
 **Why it changed.** The earlier build played one faction through a branching node route with random relic pickups, which read too much like other deckbuilders. The run structure now leans on what is specific to FutureDark: territory, committed enemy plans, and a leader with a point of view.
 
 ### Factions and leaders
@@ -48,7 +67,7 @@ Three AP, five draws, nine-card hand, two-card cleanup; pick one card from an of
 
 ### Other additions in this build
 
-- 19 new cards (59 total), 5 new troop types (11), a Field Engineer enemy that repairs its squad, 2 new supplies (8), an informant event that trades funds against alert.
+- 61 collectible cards and recruit dossiers, 11 troop types, a Field Engineer enemy that repairs its squad, 8 supplies, and an informant event that trades funds against alert.
 - New statuses: **suppressed** (an enemy's attacks deal less this phase) and per-enemy **bounty** (funds paid when it dies).
 - Funds earned by cards during a fight (Shakedown, Open Contract) are paid out on victory.
 - Menus rebuilt: title, leader select, options with sliders, pause, run slots, collection, field guide. Per-leader records (runs, victories, best districts) are kept with the unlock profile.

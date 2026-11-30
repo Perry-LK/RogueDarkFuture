@@ -1,7 +1,10 @@
 int failures = 0, passed = 0;
 var tests = new (string Name, Action Test)[]
 {
-    ("organisation damage ignores distance, terrain and zero troop targets", CoreChecks.OrganisationDamage),
+    ("out-of-range attacks do not damage the organisation", CoreChecks.OrganisationDamage),
+    ("commander and troops interleave cards, moves and attacks against committed threats", NewSystemsChecks.CommanderOrders),
+    ("forward deployment and field relays persist until disrupted", NewSystemsChecks.ForwardDeploymentAndRelays),
+    ("fuel cells chain, caches and uplinks reward position, and ledges turn shoves into falls", NewSystemsChecks.Environment),
     ("each recipient independently consumes block and receives full attack", CoreChecks.IndependentBlock),
     ("non-attacks do not damage and enemy guard persists through routines", CoreChecks.Routines),
     ("defeated cards stay unavailable; next combat resets troops and upgrades", CoreChecks.TroopLifecycle),
@@ -9,7 +12,7 @@ var tests = new (string Name, Action Test)[]
     ("mandatory discard uses min(2, hand), preserves retained cards and rejects duplicates", CoreChecks.Discards),
     ("invalid commands cannot spend AP, deploy twice or replay resolution", CoreChecks.InvalidCommands),
     ("knight movement jumps obstacles but rejects holes and denied destinations", CoreChecks.Movement),
-    ("automatic attacks hit all covered enemies and skip killed targets", CoreChecks.MultiTarget),
+    ("ordered attacks hit all covered enemies and skip killed targets", CoreChecks.MultiTarget),
     ("intel appears and expires without leaking hidden upcoming details", CoreChecks.Intel),
     ("raw danger warning switches exactly at 25 percent regardless of block", CoreChecks.DangerBoundary),
     ("ordinary and fully guarded attacks never emit a combo effect", CoreChecks.NoFalseCombos),
@@ -21,7 +24,7 @@ var tests = new (string Name, Action Test)[]
     ("organisation defeat stops later enemies immediately", CoreChecks.ImmediateDefeat),
     ("district operations, rewards, healing and upgrades are applied once", ExpansionChecks.RunProgression),
     ("long campaigns for every faction reach a terminal outcome without getting stuck", ExpansionChecks.Campaign),
-    ("enemy movement is committed, legal and interruptible without suppressing organisation damage", ExpansionChecks.CommittedMovement),
+    ("enemy movement is committed and denying its destination can save the commander", ExpansionChecks.CommittedMovement),
     ("commander forecasts and hazard displacement match their committed resolution", ExpansionChecks.CommandAndHazard),
     ("shield formation breaks on jam and precision depends on its spotter", ExpansionChecks.EnemyCombos),
     ("reinforcements wait until next round and obey blocked landing zones", ExpansionChecks.Reinforcements),

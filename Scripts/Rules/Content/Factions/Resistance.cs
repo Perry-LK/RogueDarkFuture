@@ -12,7 +12,7 @@ public static partial class Content
             [new(Stat.IntelRange, 1), new(Stat.FirstRoundDraw, 1)],
             new AbilityDef("Signal Flare", "Apply 2 marks to an enemy and reveal every enemy plan this round.",
                 TargetKind.Enemy, EffectKind.Flare, 2, Cooldown: 3)),
-        StarterDeck: ["runner", "runner", "pulse", "pulse", "pulse", "network", "network", "network", "recon", "march"],
+        StarterDeck: ["runner", "marksman", "pulse", "pulse", "pulse", "network", "network", "fire-relay", "recon", "march"],
         StarterSupplies: ["shield"],
         Cards:
         [
@@ -35,7 +35,7 @@ public static partial class Content
             new("advance", "Advance Order", CardKind.Action, 1, TargetKind.None, EffectKind.Advance,
                 "All troops gain {p} extra moves this round. Counts as Forced March for Runners.", "MOMENTUM / Squad-wide repositioning", 1, 1, Tier: 3),
             new("volley", "Crossfire Order", CardKind.Action, 1, TargetKind.Troop, EffectKind.Volley,
-                "The selected troop immediately attacks its pattern with +{p} damage. It still attacks during orders.", "A small squad can strike several times.", 2, Tier: 3),
+                "The selected troop immediately attacks its pattern with +{p} damage without spending its attack.", "A small squad can strike several times.", 2, Tier: 3),
             new("hitrun", "Hit and Run", CardKind.Action, 1, TargetKind.Troop, EffectKind.HitRun,
                 "The selected troop attacks its pattern now with +{p} damage, then gains +1 move this round.", "Strike, then slip out of the committed fire lane.", 2, Tier: 4)
         ],

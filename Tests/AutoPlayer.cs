@@ -241,9 +241,9 @@ internal static class AutoPlayer
         while (battle.Phase is not (Phase.Victory or Phase.Defeat))
         {
             if (battle.Round > 60) throw new InvalidOperationException("Policy exceeded 60 combat rounds. " + Describe(battle));
-            if (battle.Phase == Phase.Cards)
+            if (battle.Phase == Phase.Command)
             {
-                for (int guard = 0; guard < 60 && battle.Phase == Phase.Cards; guard++)
+                for (int guard = 0; guard < 60 && battle.Phase == Phase.Command; guard++)
                 {
                     var best = Options(new Read(battle), supplySpent).OrderByDescending(option => option.Score).FirstOrDefault();
                     if (best is null) break;
@@ -254,9 +254,8 @@ internal static class AutoPlayer
                     else if (best.Recovers) supplySpent = false;
                     battle.AssertConservation();
                 }
-                if (battle.Phase == Phase.Cards) Require(battle.BeginMovement());
             }
-            if (battle.Phase == Phase.Movement)
+            if (battle.Phase == Phase.Command)
             {
                 foreach (var troop in battle.Troops.ToArray())
                 {
@@ -265,9 +264,9 @@ internal static class AutoPlayer
                         if (!battle.Troops.Contains(troop) || troop.MovesLeft == 0) break;
                         Require(battle.Move(troop.Card.Id, cell));
                     }
-                    if (battle.Troops.Contains(troop)) Require(battle.Hold(troop.Card.Id));
                 }
-                Require(battle.ResolveTroops());
+                Fire(battle);
+                if (battle.Phase == Phase.Command) Require(battle.EndTurn());
             }
             if (battle.Phase == Phase.Discard)
             {
@@ -276,6 +275,24 @@ internal static class AutoPlayer
             }
             battle.AssertConservation();
         }
+    }
+
+    /// <summary>Fires every troop and HQ, but never into a fuel cell whose blast would catch its own side.</summary>
+    private static void Fire(Combat battle)
+    {
+        bool Backfires(IEnumerable<Cell> cells) => cells.Any(c => battle.Board.Volatile.ContainsKey(c) &&
+            (Board.InBlast(c, battle.CommanderCell) || battle.Troops.Any(t => Board.InBlast(c, t.Cell))));
+        foreach (var troop in battle.Troops.ToArray())
+        {
+            if (battle.Phase != Phase.Command || !battle.Troops.Contains(troop) || !troop.CanAttack) continue;
+            var cells = battle.AttackCells(troop.Kind, troop.Cell);
+            if (Backfires(cells) || !battle.Enemies.Any(e => cells.Contains(e.Cell)) && !battle.Board.Cover.Keys.Any(cells.Contains)) continue;
+            Require(battle.Attack(troop.Card.Id));
+        }
+        if (battle.Phase != Phase.Command) return;
+        var shot = battle.CommanderTargets().Where(c => !Backfires([c]))
+            .OrderBy(c => battle.Enemies.Any(e => e.Cell == c) ? 0 : 1).ThenBy(c => c.Y).ThenBy(c => c.X).Select(c => (Cell?)c).FirstOrDefault();
+        if (shot.HasValue) Require(battle.CommanderAttack(shot.Value));
     }
 
     private static void Require(CommandResult result)
@@ -295,7 +312,7 @@ internal static class AutoPlayer
         => from != target && Patterns.Covers(piece.Attack, piece.Range, from, target) && battle.Board.ClearFire(from, target);
 
     private static IEnumerable<Cell> Steps(Combat battle, PieceDef piece, Cell from) => battle.Board.Cells.Where(cell =>
-        Patterns.Moves(piece.Move, from, cell) && battle.CanEnter(cell) && battle.Board.CanTraverse(from, cell, piece.Leap));
+        battle.Board.CanMove(piece, from, cell) && battle.CanEnter(cell));
 
     private static bool Attacks(Enemy enemy) => enemy.Jammed == 0 && enemy.Step.Kind is EnemyActionKind.Attack or EnemyActionKind.Push;
 
@@ -366,7 +383,7 @@ internal static class AutoPlayer
             { map[cell] = 0; queue.Enqueue(cell); }
             while (queue.TryDequeue(out var cell))
                 foreach (var from in Battle.Board.Cells.Where(from => !map.ContainsKey(from) && Open(from) &&
-                    Patterns.Moves(piece.Move, from, cell) && Battle.Board.CanTraverse(from, cell, piece.Leap)).ToArray())
+                    Battle.Board.CanMove(piece, from, cell)).ToArray())
                 { map[from] = map[cell] + 1; queue.Enqueue(from); }
             return _approach[kind] = map;
         }
@@ -403,7 +420,16 @@ internal static class AutoPlayer
             if (def.Effect == EffectKind.Liquidate && battle.Supplies.Count == 0) continue;
             foreach (var target in TargetList(def.Target, battle.CardTargets(id)))
             {
-                float value = def.Effect == EffectKind.Deploy ? DeployValue(read, card, target!.Value) : Value(read, def.Effect, card.Power, target, false);
+                if (def.Effect == EffectKind.Deploy)
+                {
+                    foreach (var recruit in battle.Reserve.Where(c => c.Definition.Cost <= battle.Ap))
+                    {
+                        float score = DeployValue(read, recruit, target!.Value);
+                        if (score > 0) yield return new Option(score, "deploy:" + recruit.Definition.Id, false, () => battle.Play(id, target, recruit.Id));
+                    }
+                    continue;
+                }
+                float value = Value(read, def.Effect, card.Power, target, false);
                 if (value > 0) yield return new Option(Rank(def.Effect, value, def.Cost), "card:" + def.Id, def.Effect == EffectKind.RecoverSupply, () => battle.Play(id, target));
             }
         }
@@ -484,6 +510,8 @@ internal static class AutoPlayer
         switch (effect)
         {
             case EffectKind.Network: return read.Shield(power);
+            case EffectKind.FireRelay or EffectKind.ShieldRelay:
+                return target.HasValue && read.Incoming(target.Value) == 0 ? 9 + target.Value.Y : 0;
             // A drawn card is worth less than any hit: with every card already in hand, Hush Money only redraws itself.
             case EffectKind.Hush: return read.Shield(power) + (battle.DrawPile.Count + battle.DiscardPile.Count > 0 ? 2 : 0);
             case EffectKind.Smoke: return read.Shield(power) + (battle.Troops.Any(t => t.MarkTurns > 0) ? 6 : 0);
@@ -636,6 +664,8 @@ internal static class AutoPlayer
         int fire = read.Incoming(cell);
         score -= fire >= troop.Hp + troop.Block ? 12 + fire : fire * .5f;
         if (battle.Troops.Any(t => t != troop && t.Cell.Distance(cell) <= 1)) score += 1.5f;
+        if (battle.Board.Features.TryGetValue(cell, out var feature)) score += feature == FeatureKind.Cache ? 8 : 3;
+        if (battle.Board.Volatile.Keys.Any(v => Board.InBlast(v, cell))) score -= 4;
         return score;
     }
 

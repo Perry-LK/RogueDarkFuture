@@ -72,10 +72,14 @@ public sealed class Settings
     }
 }
 
-/// <summary>All sound is synthesized at start-up: a quiet ambient bed, interface clicks, and the combo hit.</summary>
+/// <summary>
+/// All sound is synthesized at start-up: a quiet ambient bed, interface clicks, restrained combat foley,
+/// and the two loud moments: a combination connecting and a fuel cell going up.
+/// </summary>
 public partial class AudioBus : Node
 {
     private AudioStreamPlayer _combo = null!, _ambient = null!, _click = null!;
+    private AudioStreamPlayer _shot = null!, _hit = null!, _blast = null!, _break = null!, _deploy = null!, _pickup = null!, _step = null!, _down = null!;
     private Settings _settings = null!;
     private bool _focused = true;
 
@@ -85,6 +89,20 @@ public partial class AudioBus : Node
         _combo = Player(Tone(.34, t => Math.Min(1, t * 180) * Math.Exp(-t * 14) * .65 *
             (Math.Sin(Math.Tau * (180 * t + 450 * t * t)) * .48 + Math.Sin(Math.Tau * 880 * t) * .22 + Math.Sin(Math.Tau * 1320 * t) * .12)));
         _click = Player(Tone(.05, t => Math.Sin(Math.Tau * 420 * t) * Math.Exp(-t * 95) * Math.Min(1, t * 1000) * .16));
+        var noise = new Random(11);
+        double Hiss() => noise.NextDouble() * 2 - 1;
+        double low = 0;
+        // Filtered noise: a lower pass value gives a duller, heavier sound.
+        double Rumble(double pass) => low += (Hiss() - low) * pass;
+        _shot = Player(Tone(.09, t => Hiss() * Math.Exp(-t * 60) * .42 + Math.Sin(Math.Tau * (900 - 4200 * t) * t) * Math.Exp(-t * 48) * .25));
+        _hit = Player(Tone(.09, t => Math.Sin(Math.Tau * 140 * t) * Math.Exp(-t * 42) * .5 + Hiss() * Math.Exp(-t * 90) * .18));
+        _break = Player(Tone(.24, t => Rumble(.35) * Math.Exp(-t * 17) * .9 + Math.Sin(Math.Tau * 95 * t) * Math.Exp(-t * 26) * .25));
+        _blast = Player(Tone(.75, t => Math.Min(1, t * 400) * (Rumble(.09) * Math.Exp(-t * 4.6) * 2.4 +
+            Math.Sin(Math.Tau * (72 - 38 * t) * t) * Math.Exp(-t * 5.5) * .55 + Hiss() * Math.Exp(-t * 28) * .3)));
+        _deploy = Player(Tone(.16, t => Math.Sin(Math.Tau * (120 - 210 * t) * t) * Math.Exp(-t * 21) * .6 + Hiss() * Math.Exp(-t * 70) * .08));
+        _pickup = Player(Tone(.22, t => Math.Sin(Math.Tau * (t < .09 ? 660 : 990) * t) * Math.Exp(-(t < .09 ? t : t - .09) * 20) * .28));
+        _step = Player(Tone(.06, t => Math.Sin(Math.Tau * 210 * t) * Math.Exp(-t * 75) * Math.Min(1, t * 900) * .2));
+        _down = Player(Tone(.3, t => Math.Sin(Math.Tau * (190 - 260 * t) * t) * Math.Exp(-t * 9) * .38 + Hiss() * Math.Exp(-t * 22) * .1));
         var bed = Tone(4, t => (.14 * Math.Sin(Math.Tau * 55 * t) + .05 * Math.Sin(Math.Tau * 82.5 * t) +
             .02 * Math.Sin(Math.Tau * 110 * t)) * (.8 + .2 * Math.Sin(Math.Tau * .25 * t)));
         bed.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
@@ -123,6 +141,9 @@ public partial class AudioBus : Node
         float master = Silent ? 0 : _settings.Master;
         static float Db(float value) => value <= 0 ? -80 : Mathf.LinearToDb(value);
         _combo.VolumeDb = Db(master * _settings.Effects * .5f);
+        _blast.VolumeDb = Db(master * _settings.Effects * .55f);
+        foreach (var player in new[] { _shot, _hit, _break, _deploy, _pickup, _step, _down })
+            player.VolumeDb = Db(master * _settings.Effects * .32f);
         _ambient.VolumeDb = Db(master * _settings.Ambient * .35f);
         _click.VolumeDb = Db(master * _settings.Interface * .3f);
         if (master * _settings.Ambient > 0) { if (!_ambient.Playing) _ambient.Play(); }
@@ -130,6 +151,14 @@ public partial class AudioBus : Node
     }
 
     public void Combo() { if (!Silent) _combo.Play(); }
+    public void Shot() { if (!Silent) _shot.Play(); }
+    public void Hit() { if (!Silent) _hit.Play(); }
+    public void Blast() { if (!Silent) _blast.Play(); }
+    public void Break() { if (!Silent) _break.Play(); }
+    public void Deploy() { if (!Silent) _deploy.Play(); }
+    public void Pickup() { if (!Silent) _pickup.Play(); }
+    public void Step() { if (!Silent) _step.Play(); }
+    public void Down() { if (!Silent) _down.Play(); }
     public void Click() { if (!Silent) _click.Play(); }
     public bool AmbientPlaying => _ambient.Playing;
 }
